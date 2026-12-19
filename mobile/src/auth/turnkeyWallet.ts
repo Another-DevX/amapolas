@@ -1,6 +1,6 @@
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
-import { Keypair, Networks, Transaction, TransactionBuilder } from '@stellar/stellar-sdk';
+import { Keypair, Networks, Transaction, TransactionBuilder } from '@stellar/stellar-base';
 import {
   AccountMismatchError,
   ApiRequestError,

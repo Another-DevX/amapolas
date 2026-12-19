@@ -1,4 +1,4 @@
-import { Networks, Operation, Transaction, TransactionBuilder } from '@stellar/stellar-sdk';
+import { Networks, Operation, Transaction, TransactionBuilder } from '@stellar/stellar-base';
 
 export interface ExpectedTransferIntent {
   destination: string;

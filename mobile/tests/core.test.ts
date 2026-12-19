@@ -8,7 +8,7 @@ import {
   Operation,
   StrKey,
   TransactionBuilder,
-} from '@stellar/stellar-sdk';
+} from '@stellar/stellar-base';
 import { parseErrorEnvelope } from '../src/api/client';
 import { evaluateDeepLink } from '../src/auth/deepLinkGuard';
 import { verifyTransferXdr } from '../src/stellar/xdrVerifier';

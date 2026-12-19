@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useMemo } from 'react';
-import { Networks, Transaction, TransactionBuilder } from '@stellar/stellar-sdk';
+import { Networks, Transaction, TransactionBuilder } from '@stellar/stellar-base';
 import { TurnkeyProvider, useTurnkey } from '@turnkey/react-native-wallet-kit';
 import {
   buildTurnkeyProviderConfig,
