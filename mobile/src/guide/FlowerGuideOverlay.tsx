@@ -622,97 +622,44 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
         </View>
       ) : null}
 
-      {/* Compact Interactive Conversational Practice HUD when Guided Practice Mode is active */}
+      {/* Voice-first minimalist Practice Dock (zero text walls) */}
       {!state.isOpen && practiceTour ? (
         <View
           style={[
             styles.practiceHud,
             {
-              bottom: bottomOffset + 104,
+              bottom: bottomOffset + 12,
               backgroundColor: palette.bg,
-              borderColor: palette.accent,
+              borderColor: palette.line,
             },
           ]}
           accessible
           accessibilityRole="alert"
         >
-          <View style={styles.practiceHudHeader}>
-            <View style={[styles.practiceStepBadge, { backgroundColor: palette.soft }]}>
-              <Text style={[styles.practiceStepText, { color: palette.accent }]}>
-                Práctica guiada
-              </Text>
-            </View>
-
-            <Pressable
-              onPress={() => {
-                hapticLight();
-                dispatch({ type: 'SET_HANDS_FREE', enabled: !state.handsFreeMode });
-              }}
-              style={[
-                styles.handsFreeChip,
-                {
-                  backgroundColor: state.handsFreeMode ? palette.cta : palette.light,
-                  borderColor: state.handsFreeMode ? palette.cta : palette.line,
-                },
-              ]}
-              hitSlop={6}
-              accessibilityRole="switch"
-              accessibilityState={{ checked: state.handsFreeMode }}
-              accessibilityLabel="Auto-escucha"
-            >
-              <Text
-                style={[
-                  styles.handsFreeChipText,
-                  { color: state.handsFreeMode ? '#ffffff' : palette.ink },
-                ]}
-              >
-                {state.handsFreeMode ? 'Auto-escucha activa' : 'Auto-escucha'}
-              </Text>
-            </Pressable>
-          </View>
-
-          {state.transcript ? (
-            <Text
-              style={[styles.practiceTranscriptLine, { color: palette.ink }]}
-              numberOfLines={2}
-              maxFontSizeMultiplier={1.8}
-            >
-              <Text style={styles.practiceSpeakerLabel}>Tú: </Text>
-              {state.transcript}
-            </Text>
-          ) : null}
-
           <Text
             style={[styles.practiceHudBody, { color: palette.ink }]}
-            maxFontSizeMultiplier={1.8}
+            numberOfLines={2}
+            maxFontSizeMultiplier={1.6}
           >
-            <Text style={[styles.practiceSpeakerLabel, { color: palette.accent }]}>
-              Amapola:{' '}
-            </Text>
-            {state.status === 'recording'
-              ? state.handsFreeMode && recordCountdownSec !== null
-                ? `Te escucho… ${recordCountdownSec}s · Toca para enviar`
-                : 'Te escucho… toca Enviar ya cuando termines.'
-              : state.status === 'thinking'
-                ? 'Pensando…'
-                : state.responseText ??
-                  practiceTour.steps[practiceTour.stepIndex]?.spokenText}
+            {voiceErrorNote
+              ? voiceErrorNote
+              : state.status === 'recording'
+                ? recordCountdownSec !== null
+                  ? `Escuchando (${recordCountdownSec}s)`
+                  : 'Escuchando'
+                : state.status === 'thinking'
+                  ? 'Pensando'
+                  : state.responseText ??
+                    practiceTour.steps[practiceTour.stepIndex]?.spokenText}
           </Text>
 
-          {voiceErrorNote ? (
-            <Text style={[styles.voiceErrorText, { color: palette.accent }]}>
-              {voiceErrorNote}
-            </Text>
-          ) : null}
-
-          {/* Inline draft fill / undo chip */}
           {state.pendingFill ? (
             <View style={[styles.inlineFillRow, { backgroundColor: palette.soft }]}>
               <Text
                 style={[styles.inlineFillText, { color: palette.ink }]}
                 numberOfLines={1}
               >
-                Borrador {state.pendingFill.field}: {state.pendingFill.newValue}
+                {state.pendingFill.field}: {state.pendingFill.newValue}
               </Text>
               <Pressable
                 onPress={() => {
@@ -722,7 +669,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
                 style={[styles.inlineFillBtn, { backgroundColor: palette.cta }]}
                 accessibilityRole="button"
               >
-                <Text style={styles.inlineFillBtnText}>Aplicar borrador</Text>
+                <Text style={styles.inlineFillBtnText}>Aplicar</Text>
               </Pressable>
             </View>
           ) : state.lastAppliedFill ? (
@@ -731,7 +678,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
                 style={[styles.inlineFillText, { color: palette.ink }]}
                 numberOfLines={1}
               >
-                Aplicado en {state.lastAppliedFill.field}
+                Listo en {state.lastAppliedFill.field}
               </Text>
               <Pressable
                 onPress={() => {
@@ -740,7 +687,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
                 }}
                 style={[
                   styles.inlineFillBtn,
-                  { backgroundColor: palette.bg, borderColor: palette.accent, borderWidth: 1.5 },
+                  { backgroundColor: palette.bg, borderColor: palette.accent, borderWidth: 1 },
                 ]}
                 accessibilityRole="button"
               >
@@ -751,41 +698,12 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
             </View>
           ) : null}
 
-          {/* Horizontal scrollable suggested reply chips */}
-          {state.suggestedReplies.length > 0 ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.suggestedChipsRow}
-            >
-              {state.suggestedReplies.map((chip) => (
-                <Pressable
-                  key={chip}
-                  onPress={() => {
-                    hapticLight();
-                    void sendConversationalPrompt(chip);
-                  }}
-                  style={[
-                    styles.suggestedChip,
-                    { backgroundColor: palette.light, borderColor: palette.line },
-                  ]}
-                  accessibilityRole="button"
-                >
-                  <Text style={[styles.suggestedChipText, { color: palette.ink }]}>
-                    {chip}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          ) : null}
-
-          {/* Compact inline text input when Escribir is toggled */}
           {showPracticeInput ? (
             <View style={styles.inputRow}>
               <TextInput
                 value={questionText}
                 onChangeText={setQuestionText}
-                placeholder="Pregúntale a Amapola..."
+                placeholder="Escribe a Amapola"
                 placeholderTextColor={palette.ink}
                 style={[
                   styles.practiceTextInput,
@@ -826,15 +744,22 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
                 {
                   backgroundColor:
                     state.status === 'recording' ? palette.accent : palette.cta,
+                  flexDirection: 'row',
+                  gap: 8,
                 },
               ]}
               accessibilityRole="button"
               accessibilityLabel={
-                state.status === 'recording' ? 'Enviar grabación ya' : 'Hablar con Amapola'
+                state.status === 'recording' ? 'Enviar audio' : 'Hablar con Amapola'
               }
             >
+              <LucideIcon
+                name={state.status === 'recording' ? 'Square' : 'Mic'}
+                size={18}
+                color="#ffffff"
+              />
               <Text style={styles.practicePillPrimaryText}>
-                {state.status === 'recording' ? 'Enviar ya' : 'Hablar'}
+                {state.status === 'recording' ? 'Enviar' : 'Hablar'}
               </Text>
             </Pressable>
 
@@ -843,12 +768,14 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
                 hapticLight();
                 setShowPracticeInput((prev) => !prev);
               }}
-              style={[styles.practicePillSecondary, { borderColor: palette.line }]}
+              style={[
+                styles.practicePillSecondary,
+                { borderColor: palette.line, width: 48, flex: 0, paddingHorizontal: 0 },
+              ]}
               accessibilityRole="button"
+              accessibilityLabel="Escribir"
             >
-              <Text style={[styles.practicePillSecondaryText, { color: palette.ink }]}>
-                Escribir
-              </Text>
+              <LucideIcon name="PenLine" size={18} color={palette.ink} />
             </Pressable>
 
             <Pressable
@@ -860,11 +787,11 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
                 exitPracticeTour();
                 onSwitchEnv?.('real');
               }}
-              style={[styles.practicePillSecondary, { borderColor: palette.accent }]}
+              style={[styles.practicePillSecondary, { borderColor: palette.line, flex: 0, paddingHorizontal: 16 }]}
               accessibilityRole="button"
-              accessibilityLabel="Salir de práctica guiada"
+              accessibilityLabel="Salir de práctica"
             >
-              <Text style={[styles.practicePillSecondaryText, { color: palette.accent }]}>
+              <Text style={[styles.practicePillSecondaryText, { color: palette.ink }]}>
                 Salir
               </Text>
             </Pressable>
@@ -1225,39 +1152,41 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
       )}
 
       {/* Centered bottom circular poppy badge matching ui.cjs (68x68 circle + "Guía") */}
-      <View
-        style={[styles.flowerAnchor, { bottom: bottomOffset }]}
-        pointerEvents="box-none"
-      >
-        <Pressable
-          onPress={() => {
-            setFloatingTip(null);
-            dispatch({ type: 'TOGGLE_GUIDE' });
-          }}
-          accessibilityRole="button"
-          accessibilityLabel="Guía Amapola"
-          accessibilityState={{ expanded: state.isOpen }}
-          style={styles.flowerPressable}
+      {!practiceTour ? (
+        <View
+          style={[styles.flowerAnchor, { bottom: bottomOffset }]}
+          pointerEvents="box-none"
         >
-          <View
-            style={[
-              styles.flowerCircle,
-              {
-                backgroundColor: palette.light,
-                borderColor: palette.line,
-              },
-            ]}
+          <Pressable
+            onPress={() => {
+              setFloatingTip(null);
+              dispatch({ type: 'TOGGLE_GUIDE' });
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Guía Amapola"
+            accessibilityState={{ expanded: state.isOpen }}
+            style={styles.flowerPressable}
           >
-            <PoppyIcon env={env} size={46} />
-          </View>
-          <Text
-            style={[styles.flowerLabel, { color: palette.ink }]}
-            maxFontSizeMultiplier={1.5}
-          >
-            Guía
-          </Text>
-        </Pressable>
-      </View>
+            <View
+              style={[
+                styles.flowerCircle,
+                {
+                  backgroundColor: palette.light,
+                  borderColor: palette.line,
+                },
+              ]}
+            >
+              <PoppyIcon env={env} size={46} />
+            </View>
+            <Text
+              style={[styles.flowerLabel, { color: palette.ink }]}
+              maxFontSizeMultiplier={1.5}
+            >
+              Guía
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
     </View>
   );
 };

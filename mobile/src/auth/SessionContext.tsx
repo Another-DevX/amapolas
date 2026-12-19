@@ -46,10 +46,30 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let mounted = true;
     loadPersistedSession()
-      .then((stored) => {
-        if (mounted) {
-          setSession(stored);
+      .then(async (stored) => {
+        if (!mounted) return;
+        if (stored && stored.env !== 'real') {
+          try {
+            const realSession = await completeBackendAuthSession(
+              {
+                googleSub: stored.googleSub,
+                displayName: stored.displayName,
+                turnkeySubOrgId: stored.turnkeySubOrgId,
+                turnkeyWalletId: stored.turnkeyWalletId,
+                stellarPublicKey: stored.stellarPublicKey,
+                env: 'real',
+              },
+              signXdrWithWallet,
+            );
+            if (mounted) {
+              setSession(realSession);
+            }
+            return;
+          } catch {
+            // Fall back to stored session if backend is temporarily unreachable
+          }
         }
+        setSession(stored);
       })
       .finally(() => {
         if (mounted) {
@@ -59,7 +79,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [signXdrWithWallet]);
 
   // Deep-link guard: block test links from activating real mode
   useEffect(() => {
