@@ -56,6 +56,69 @@ function formatAttempt(row: TxAttemptRow) {
   };
 }
 
+function settleConfirmedAttempt(
+  db: DatabaseSync,
+  attempt: TxAttemptRow,
+  txHash: string,
+  env: string,
+  now: string,
+): { attempt: TxAttemptRow; deduplicated: boolean } {
+  const opIndex = attempt.op_index ?? 0;
+
+  // Deduplicate ledger by (env, tx_hash, op_index)
+  const existingLedger = db
+    .prepare(
+      'SELECT id FROM ledger_events WHERE env = ? AND tx_hash = ? AND op_index = ?',
+    )
+    .get(env, txHash, opIndex) as { id: string } | undefined;
+
+  if (!existingLedger) {
+    db.prepare(
+      'UPDATE users SET confirmed_balance_cents = confirmed_balance_cents - ? WHERE id = ?',
+    ).run(attempt.amount_cents, attempt.user_id);
+
+    db.prepare(
+      "UPDATE pending_reservations SET status = 'SETTLED' WHERE tx_idempotency_key = ?",
+    ).run(attempt.idempotency_key);
+
+    db.prepare(
+      `INSERT INTO ledger_events (
+        id, env, user_id, type, title, counterparty, amount_cents,
+        reference, tx_hash, op_index, metadata_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      crypto.randomUUID(),
+      env,
+      attempt.user_id,
+      'TRANSFER_SENT',
+      'Envío confirmado',
+      attempt.recipient_name ?? attempt.destination,
+      -attempt.amount_cents,
+      attempt.memo || attempt.idempotency_key,
+      txHash,
+      opIndex,
+      JSON.stringify({
+        idempotencyKey: attempt.idempotency_key,
+        destination: attempt.destination,
+        feeStroops: attempt.fee_stroops,
+      }),
+      now,
+    );
+  }
+
+  db.prepare(
+    `UPDATE tx_attempts
+     SET status = 'CONFIRMED', updated_at = ?
+     WHERE idempotency_key = ?`,
+  ).run(now, attempt.idempotency_key);
+
+  const confirmed = db
+    .prepare('SELECT * FROM tx_attempts WHERE idempotency_key = ?')
+    .get(attempt.idempotency_key) as unknown as TxAttemptRow;
+
+  return { attempt: confirmed, deduplicated: Boolean(existingLedger) };
+}
+
 export function registerTransferRoutes(app: FastifyInstance, db: DatabaseSync): void {
   app.post('/transfers/build-xdr', async (request, reply) => {
     const env = getEnvHeader(request);
@@ -208,7 +271,6 @@ export function registerTransferRoutes(app: FastifyInstance, db: DatabaseSync): 
       });
 
       const now = new Date().toISOString();
-      const opIndex = attempt.op_index ?? 0;
 
       // Persist signedXdr & txHash BEFORE transmitting
       db.prepare(
@@ -230,58 +292,8 @@ export function registerTransferRoutes(app: FastifyInstance, db: DatabaseSync): 
         return { attempt: pending, timedOut: true, deduplicated: false };
       }
 
-      // Deduplicate ledger by (env, tx_hash, op_index)
-      const existingLedger = db
-        .prepare(
-          'SELECT id FROM ledger_events WHERE env = ? AND tx_hash = ? AND op_index = ?',
-        )
-        .get(env, verified.txHash, opIndex) as { id: string } | undefined;
-
-      if (!existingLedger) {
-        db.prepare(
-          'UPDATE users SET confirmed_balance_cents = confirmed_balance_cents - ? WHERE id = ?',
-        ).run(attempt.amount_cents, user.id);
-
-        db.prepare(
-          "UPDATE pending_reservations SET status = 'SETTLED' WHERE tx_idempotency_key = ?",
-        ).run(attempt.idempotency_key);
-
-        db.prepare(
-          `INSERT INTO ledger_events (
-            id, env, user_id, type, title, counterparty, amount_cents,
-            reference, tx_hash, op_index, metadata_json, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).run(
-          crypto.randomUUID(),
-          env,
-          user.id,
-          'TRANSFER_SENT',
-          'Envío confirmado',
-          attempt.recipient_name ?? attempt.destination,
-          -attempt.amount_cents,
-          attempt.memo || attempt.idempotency_key,
-          verified.txHash,
-          opIndex,
-          JSON.stringify({
-            idempotencyKey: attempt.idempotency_key,
-            destination: attempt.destination,
-            feeStroops: attempt.fee_stroops,
-          }),
-          now,
-        );
-      }
-
-      db.prepare(
-        `UPDATE tx_attempts
-         SET status = 'CONFIRMED', updated_at = ?
-         WHERE idempotency_key = ?`,
-      ).run(now, attempt.idempotency_key);
-
-      const confirmed = db
-        .prepare('SELECT * FROM tx_attempts WHERE idempotency_key = ?')
-        .get(attempt.idempotency_key) as unknown as TxAttemptRow;
-
-      return { attempt: confirmed, timedOut: false, deduplicated: Boolean(existingLedger) };
+      const settled = settleConfirmedAttempt(db, attempt, verified.txHash, env, now);
+      return { attempt: settled.attempt, timedOut: false, deduplicated: settled.deduplicated };
     });
 
     if (result.timedOut) {
@@ -300,18 +312,29 @@ export function registerTransferRoutes(app: FastifyInstance, db: DatabaseSync): 
   app.get('/transfers/:idempotencyKey', async (request, reply) => {
     const env = getEnvHeader(request);
     const userId = getUserIdHeader(request);
-    requireUserInEnv(db, userId, env);
-
     const { idempotencyKey } = request.params as { idempotencyKey: string };
-    const attempt = db
-      .prepare(
-        'SELECT * FROM tx_attempts WHERE idempotency_key = ? AND user_id = ? AND env = ?',
-      )
-      .get(idempotencyKey, userId, env) as TxAttemptRow | undefined;
 
-    if (!attempt) {
-      throw new AppError(404, 'TX_ATTEMPT_NOT_FOUND', 'Intento de envío no encontrado.');
-    }
+    const attempt = runInTransaction(db, () => {
+      requireUserInEnv(db, userId, env);
+
+      const row = db
+        .prepare(
+          'SELECT * FROM tx_attempts WHERE idempotency_key = ? AND user_id = ? AND env = ?',
+        )
+        .get(idempotencyKey, userId, env) as TxAttemptRow | undefined;
+
+      if (!row) {
+        throw new AppError(404, 'TX_ATTEMPT_NOT_FOUND', 'Intento de envío no encontrado.');
+      }
+
+      if (row.status === 'TIMEOUT_PENDING' && row.signed_xdr && row.tx_hash) {
+        const now = new Date().toISOString();
+        const settled = settleConfirmedAttempt(db, row, row.tx_hash, env, now);
+        return settled.attempt;
+      }
+
+      return row;
+    });
 
     return reply.send(formatAttempt(attempt));
   });

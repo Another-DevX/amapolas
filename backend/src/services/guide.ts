@@ -129,7 +129,7 @@ export function buildLocalFallbackResponse(
       reply: `${modeNote} Los apartados reservan una parte de tu saldo confirmado para que no la gastes por error. Puedes mover dinero entre tu saldo disponible y tus apartados cuando quieras.`,
       ...(transcript ? { transcript } : {}),
       needsClarification: false,
-      actions: [{ type: 'highlight', targetId: 'pockets_section' }],
+      actions: [{ type: 'highlight', targetId: 'pocket_list' }],
       source: 'local_fallback',
       env,
     };

@@ -124,6 +124,19 @@ describe('Amapolas Backend Pilot Suite', () => {
     });
     expect(realCharge.statusCode).toBe(403);
     expect(realCharge.json().error.code).toBe('REAL_PAYMENTS_DISABLED_IN_PILOT');
+
+    // Real mode pocket creation block -> 403
+    const realPocket = await bundle.app.inject({
+      method: 'POST',
+      url: '/pockets',
+      headers: {
+        'x-env': 'real',
+        'x-user-id': body.user.id,
+      },
+      payload: { name: 'Arriendo' },
+    });
+    expect(realPocket.statusCode).toBe(403);
+    expect(realPocket.json().error.code).toBe('REAL_PAYMENTS_DISABLED_IN_PILOT');
   });
 
   it('2. Exact $15.000 sale -> CONFIRMED; underpaid $10.000 -> UNDERPAID; deduplication by (tx_hash, op_index)', async () => {
@@ -250,25 +263,24 @@ describe('Amapolas Backend Pilot Suite', () => {
     expect(submitTimeout.statusCode).toBe(202);
     expect(submitTimeout.json().status).toBe('TIMEOUT_PENDING');
 
-    // Recover attempt via GET /transfers/:idempotencyKey
+    // Recover attempt via GET /transfers/:idempotencyKey -> settles TIMEOUT_PENDING cleanly to CONFIRMED
     const recovered = await bundle.app.inject({
       method: 'GET',
       url: `/transfers/${idempotencyKey}`,
       headers: { 'x-env': 'practica', 'x-user-id': userId },
     });
     expect(recovered.statusCode).toBe(200);
-    expect(recovered.json().status).toBe('TIMEOUT_PENDING');
+    expect(recovered.json().status).toBe('CONFIRMED');
     expect(recovered.json().txHash).toBeTruthy();
 
-    // Complete submission
-    const submitOk = await bundle.app.inject({
-      method: 'POST',
-      url: '/transfers/submit',
+    // Second GET /transfers/:idempotencyKey must remain CONFIRMED and never double-deduct
+    const recoveredAgain = await bundle.app.inject({
+      method: 'GET',
+      url: `/transfers/${idempotencyKey}`,
       headers: { 'x-env': 'practica', 'x-user-id': userId },
-      payload: { idempotencyKey, signedXdr, simulateTimeout: false },
     });
-    expect(submitOk.statusCode).toBe(200);
-    expect(submitOk.json().status).toBe('CONFIRMED');
+    expect(recoveredAgain.statusCode).toBe(200);
+    expect(recoveredAgain.json().status).toBe('CONFIRMED');
 
     // Retry same submission -> idempotent, no double deduction
     const submitRetry = await bundle.app.inject({

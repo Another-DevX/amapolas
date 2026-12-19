@@ -5,7 +5,11 @@ import { z } from 'zod';
 import { runInTransaction } from '../db/database.js';
 import { getAccountSummary, requireUserInEnv } from '../services/accounting.js';
 import { AppError, type LedgerEventRow, type PocketRow } from '../types.js';
-import { getEnvHeader, getUserIdHeader } from './helpers.js';
+import {
+  assertPracticePaymentsAllowed,
+  getEnvHeader,
+  getUserIdHeader,
+} from './helpers.js';
 
 const CreatePocketSchema = z.object({
   name: z.string().trim().min(1).max(60),
@@ -47,6 +51,7 @@ export function registerPocketRoutes(app: FastifyInstance, db: DatabaseSync): vo
 
   app.post('/pockets', async (request, reply) => {
     const env = getEnvHeader(request);
+    assertPracticePaymentsAllowed(env);
     const userId = getUserIdHeader(request);
 
     const parsed = CreatePocketSchema.safeParse(request.body);
@@ -110,6 +115,7 @@ export function registerPocketRoutes(app: FastifyInstance, db: DatabaseSync): vo
 
   app.post('/pockets/:id/deposit', async (request, reply) => {
     const env = getEnvHeader(request);
+    assertPracticePaymentsAllowed(env);
     const userId = getUserIdHeader(request);
     const { id } = request.params as { id: string };
 
@@ -177,6 +183,7 @@ export function registerPocketRoutes(app: FastifyInstance, db: DatabaseSync): vo
 
   app.post('/pockets/:id/withdraw', async (request, reply) => {
     const env = getEnvHeader(request);
+    assertPracticePaymentsAllowed(env);
     const userId = getUserIdHeader(request);
     const { id } = request.params as { id: string };
 

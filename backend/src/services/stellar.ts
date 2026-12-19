@@ -152,6 +152,14 @@ export function verifySignedXdrForAttempt(
     );
   }
 
+  if (parsed.operations.length !== 1) {
+    throw new AppError(
+      400,
+      'INVALID_OPERATION_COUNT',
+      'La transacción debe contener exactamente una operación de pago.',
+    );
+  }
+
   const paymentOp = parsed.operations.find((op) => op.type === 'payment');
   if (!paymentOp || paymentOp.type !== 'payment') {
     throw new AppError(400, 'MISSING_PAYMENT_OP', 'La transacción no contiene una operación de pago.');
