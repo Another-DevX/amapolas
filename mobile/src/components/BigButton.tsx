@@ -4,15 +4,18 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  View,
   ViewStyle,
 } from 'react-native';
-import { EnvMode, getPalette, LAYOUT, TYPOGRAPHY } from '../theme/tokens';
+import { EnvMode, FONTS, getPalette } from '../theme/tokens';
+import { type IconName, LucideIcon } from './LucideIcon';
 
 export interface BigButtonProps {
   label: string;
   onPress: () => void;
   env: EnvMode;
-  variant?: 'primary' | 'secondary' | 'danger';
+  variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
+  icon?: IconName;
   disabled?: boolean;
   loading?: boolean;
   accessibilityLabel?: string;
@@ -21,11 +24,20 @@ export interface BigButtonProps {
   testID?: string;
 }
 
+/**
+ * Exact match to Amapolas-A37/ui.cjs `btn()`:
+ * - minHeight: 58, borderRadius: 15, serif bold 20sp
+ * - primary: solid `cta` fill, white text & icon
+ * - secondary: `bg` fill, 1.5px `cta` border, `ink` text & icon
+ * - ghost: transparent fill, no border, `ink` serif bold text
+ * - danger: solid `accent` fill, white text & icon
+ */
 export function BigButton({
   label,
   onPress,
   env,
   variant = 'primary',
+  icon,
   disabled = false,
   loading = false,
   accessibilityLabel,
@@ -38,16 +50,18 @@ export function BigButton({
 
   const backgroundColor =
     variant === 'primary'
-      ? palette.primary
+      ? palette.cta
       : variant === 'danger'
-        ? palette.danger
-        : palette.surface;
+        ? palette.accent
+        : variant === 'secondary'
+          ? palette.bg
+          : 'transparent';
 
   const textColor =
-    variant === 'secondary' ? palette.primary : palette.primaryText;
+    variant === 'primary' || variant === 'danger' ? '#ffffff' : palette.ink;
 
-  const borderColor =
-    variant === 'secondary' ? palette.primary : 'transparent';
+  const borderColor = variant === 'secondary' ? palette.cta : 'transparent';
+  const borderWidth = variant === 'secondary' ? 1.5 : 0;
 
   return (
     <Pressable
@@ -63,7 +77,7 @@ export function BigButton({
         {
           backgroundColor,
           borderColor,
-          borderWidth: variant === 'secondary' ? 2 : 0,
+          borderWidth,
           opacity: isDisabled ? 0.55 : pressed ? 0.85 : 1,
         },
         style,
@@ -72,12 +86,15 @@ export function BigButton({
       {loading ? (
         <ActivityIndicator color={textColor} />
       ) : (
-        <Text
-          style={[styles.label, { color: textColor }]}
-          maxFontSizeMultiplier={2}
-        >
-          {label}
-        </Text>
+        <View style={styles.inner}>
+          {icon ? <LucideIcon name={icon} size={23} color={textColor} /> : null}
+          <Text
+            style={[styles.label, { color: textColor }]}
+            maxFontSizeMultiplier={2}
+          >
+            {label}
+          </Text>
+        </View>
       )}
     </Pressable>
   );
@@ -85,15 +102,22 @@ export function BigButton({
 
 const styles = StyleSheet.create({
   button: {
-    minHeight: LAYOUT.minTouchTarget,
-    paddingHorizontal: 20,
+    minHeight: 58,
+    paddingHorizontal: 18,
     paddingVertical: 14,
-    borderRadius: LAYOUT.buttonRadius,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  inner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
   label: {
-    fontSize: TYPOGRAPHY.body,
+    fontFamily: FONTS.serif,
+    fontSize: 20,
     fontWeight: '700',
     textAlign: 'center',
   },

@@ -9,6 +9,7 @@ if (typeof globalThis.Buffer === 'undefined') {
 import React, { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Slot } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SessionProvider } from '../src/auth/SessionContext';
 import { TurnkeyBridgeProvider } from '../src/auth/TurnkeyBridge';
@@ -28,6 +29,7 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
+      <StatusBar style="dark" />
       <QueryClientProvider client={queryClient}>
         <TurnkeyBridgeProvider>
           <SessionProvider>

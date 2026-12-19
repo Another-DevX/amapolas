@@ -1,17 +1,20 @@
 import React from 'react';
 import { StyleSheet, Text, TextStyle } from 'react-native';
-import { EnvMode, getPalette, TYPOGRAPHY } from '../theme/tokens';
+import { EnvMode, FONTS, getPalette } from '../theme/tokens';
 import { formatPesos } from '../utils/format';
 
 export interface AmountTextProps {
   amountCents: number;
   env: EnvMode;
-  size?: 'normal' | 'large';
+  size?: 'normal' | 'large' | number;
   style?: TextStyle;
   accessibilityLabel?: string;
   testID?: string;
 }
 
+/**
+ * Huge serif bold `ink` amount display matching Amapolas-A37/ui.cjs `amount()`.
+ */
 export function AmountText({
   amountCents,
   env,
@@ -22,14 +25,16 @@ export function AmountText({
 }: AmountTextProps) {
   const palette = getPalette(env);
   const formatted = formatPesos(amountCents);
+  const fontSize =
+    typeof size === 'number' ? size : size === 'large' ? 56 : 46;
 
   return (
     <Text
       style={[
         styles.base,
         {
-          color: palette.text,
-          fontSize: size === 'large' ? TYPOGRAPHY.amountLarge : TYPOGRAPHY.amount,
+          color: palette.ink,
+          fontSize,
         },
         style,
       ]}
@@ -44,7 +49,8 @@ export function AmountText({
 
 const styles = StyleSheet.create({
   base: {
-    fontWeight: '800',
+    fontFamily: FONTS.serif,
+    fontWeight: '700',
     letterSpacing: -0.5,
   },
 });

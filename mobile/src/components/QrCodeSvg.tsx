@@ -1,9 +1,12 @@
 import React, { useMemo } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Svg, { Rect } from 'react-native-svg';
+import { type EnvMode } from '../theme/tokens';
+import { PoppyFlowerSvg } from './BotanicalArt';
 
 export interface QrCodeSvgProps {
   value: string;
+  env?: EnvMode;
   size?: number;
   fgColor?: string;
   bgColor?: string;
@@ -11,34 +14,44 @@ export interface QrCodeSvgProps {
 }
 
 /**
- * Pure react-native-svg deterministic 21x21 QR-style matrix renderer
- * (zero native QR dependencies required for Expo Dev Client).
+ * Pure react-native-svg deterministic 29x29 QR matrix renderer with centered
+ * PoppyFlowerSvg emblem matching Amapolas-A37/ui.cjs `qr()`.
  */
 export function QrCodeSvg({
   value,
-  size = 200,
-  fgColor = '#0F291A',
+  env = 'practica',
+  size = 240,
+  fgColor = '#151910',
   bgColor = '#FFFFFF',
   accessibilityLabel = 'Código QR de pago',
 }: QrCodeSvgProps) {
-  const grid = useMemo(() => buildDeterministicMatrix(value, 21), [value]);
-  const cellSize = size / grid.length;
+  const grid = useMemo(() => buildDeterministicMatrix(value, 29), [value]);
+  const padding = 16;
+  const innerSize = size - padding * 2;
+  const cellSize = innerSize / grid.length;
+  const flowerSize = Math.round(size * 0.17);
 
   return (
     <View
       accessible
       accessibilityRole="image"
       accessibilityLabel={accessibilityLabel}
-      style={{
-        width: size,
-        height: size,
-        backgroundColor: bgColor,
-        padding: 8,
-        borderRadius: 12,
-      }}
+      style={[
+        styles.card,
+        {
+          width: size,
+          height: size,
+          backgroundColor: bgColor,
+          padding,
+        },
+      ]}
     >
-      <Svg width={size - 16} height={size - 16} viewBox={`0 0 ${size} ${size}`}>
-        <Rect x={0} y={0} width={size} height={size} fill={bgColor} />
+      <Svg
+        width={innerSize}
+        height={innerSize}
+        viewBox={`0 0 ${innerSize} ${innerSize}`}
+      >
+        <Rect x={0} y={0} width={innerSize} height={innerSize} fill={bgColor} />
         {grid.map((row, rIdx) =>
           row.map((filled, cIdx) =>
             filled ? (
@@ -46,17 +59,46 @@ export function QrCodeSvg({
                 key={`${rIdx}-${cIdx}`}
                 x={cIdx * cellSize}
                 y={rIdx * cellSize}
-                width={cellSize + 0.2}
-                height={cellSize + 0.2}
+                width={cellSize + 0.25}
+                height={cellSize + 0.25}
                 fill={fgColor}
               />
             ) : null,
           ),
         )}
       </Svg>
+
+      <View
+        style={[
+          styles.centerBadge,
+          {
+            width: flowerSize + 10,
+            height: flowerSize + 10,
+            borderRadius: (flowerSize + 10) / 2,
+            backgroundColor: bgColor,
+          },
+        ]}
+        pointerEvents="none"
+      >
+        <PoppyFlowerSvg env={env} size={flowerSize} />
+      </View>
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  card: {
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  centerBadge: {
+    position: 'absolute',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});
 
 function buildDeterministicMatrix(input: string, dim: number): boolean[][] {
   const matrix: boolean[][] = Array.from({ length: dim }, () =>

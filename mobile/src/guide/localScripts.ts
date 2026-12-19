@@ -8,147 +8,141 @@ export interface LocalQuickOption {
 }
 
 /**
- * Up to 3 local quick options in Spanish per screen (SPEC.md:
- * "Hasta tres opciones locales según la vista, más hablar y escribir.").
+ * Exact contextual sheet titles matching Amapolas-A37/views.cjs.
+ */
+export const SCREEN_GUIDE_TITLE: Record<GuideScreenId, string> = {
+  home: '¿Qué necesitas?',
+  charge: 'Sobre este cobro',
+  send: 'Sobre este envío',
+  pockets: 'Sobre apartados',
+  history: 'Sobre movimientos',
+  cash: 'Sobre el efectivo',
+};
+
+/**
+ * Up to 3 local quick options in Spanish per screen matching Amapolas-A37/views.cjs.
  * Every targetId here is strictly non-forbidden.
  */
 export const LOCAL_QUICK_OPTIONS: Record<GuideScreenId, readonly LocalQuickOption[]> = {
   home: [
     {
-      id: 'home_balance',
-      label: '¿Qué es mi disponible?',
-      responseText:
-        'Tu saldo disponible es el saldo confirmado menos lo que apartaste y lo que está pendiente.',
-      targetId: 'home_balance_card',
-    },
-    {
       id: 'home_charge',
-      label: '¿Cómo cobro una venta?',
-      responseText:
-        'Toca el botón Cobrar para crear un código con el monto de tu venta.',
+      label: 'Cómo cobrar',
+      responseText: 'Toca Cobrar para elegir el valor de la venta.',
       targetId: 'action_charge',
     },
     {
       id: 'home_pockets',
-      label: '¿Para qué sirven los apartados?',
-      responseText:
-        'Los apartados te ayudan a separar plata de tu disponible sin perder el control.',
+      label: 'Cómo apartar plata',
+      responseText: 'En Apartados puedes guardar plata para materiales.',
       targetId: 'action_pockets',
+    },
+    {
+      id: 'home_balance',
+      label: 'Entender mi saldo',
+      responseText: 'Es tu saldo menos lo que guardaste en apartados.',
+      targetId: 'home_balance_card',
     },
   ],
   charge: [
     {
-      id: 'charge_amount',
-      label: '¿Dónde pongo el monto?',
+      id: 'charge_verify',
+      label: 'Cómo verificar el pago',
       responseText:
-        'Escribe el valor de tu venta en el campo de monto. Puedes dictármelo si quieres que lo llene.',
+        'Busca la venta y verifica el valor. Una foto no confirma el pago.',
+      targetId: 'charge_generate_btn',
+    },
+    {
+      id: 'charge_waiting',
+      label: 'Qué pasa si no aparece',
+      responseText:
+        'Revisa en tu cuenta antes de entregar el pedido.',
       targetId: 'charge_amount_input',
     },
     {
-      id: 'charge_ref',
-      label: '¿Qué pongo en referencia?',
+      id: 'charge_qr_info',
+      label: 'Qué muestra el QR',
       responseText:
-        'La referencia es una nota corta para recordar qué vendiste, como "Almuerzo" o "Flores".',
+        'El cliente lo escanea para ver cuánto debe pagar y a quién.',
       targetId: 'charge_note_input',
-    },
-    {
-      id: 'charge_status',
-      label: '¿Cuándo queda pagado?',
-      responseText:
-        'Solo cuando el estado cambie a Confirmado. Nunca te fíes solo de una captura.',
-      targetId: 'charge_generate_btn',
     },
   ],
   send: [
     {
-      id: 'transfer_recipient',
-      label: '¿A quién puedo enviar?',
+      id: 'transfer_review',
+      label: 'Qué debo revisar',
       responseText:
-        'Elige un contacto o pega la dirección pública de destino en el campo Destinatario.',
+        'Revisa el nombre y el código. Puedes volver y corregirlos.',
       targetId: 'transfer_recipient_list',
     },
     {
-      id: 'transfer_amount',
-      label: '¿Cómo ingreso el monto?',
+      id: 'transfer_draft',
+      label: 'Llenar un borrador',
       responseText:
-        'Ingresa el monto en pesos. Siempre revisa antes de tocar cualquier botón final.',
+        'Puedes dictar o escribir a quién envías y el valor. Podrás revisar cada dato.',
       targetId: 'transfer_amount_input',
     },
     {
-      id: 'transfer_memo',
-      label: '¿Para qué sirve el mensaje?',
+      id: 'transfer_correct',
+      label: 'Cómo corregir el valor',
       responseText:
-        'El mensaje o memo ayuda a identificar el motivo del pago en el recibo.',
+        'Toca Corregir antes de enviar y comprueba el nuevo total.',
       targetId: 'transfer_memo_input',
     },
   ],
   pockets: [
     {
-      id: 'pockets_name',
-      label: '¿Cómo nombro un apartado?',
+      id: 'pockets_separate',
+      label: 'Cómo separar plata',
       responseText:
-        'Ponle un nombre claro a tu apartado, por ejemplo "Arriendo" o "Insumos".',
-      targetId: 'pocket_create_input',
-    },
-    {
-      id: 'pockets_amount',
-      label: '¿Cuánto puedo apartar?',
-      responseText:
-        'Puedes apartar cualquier monto hasta tu saldo disponible actual.',
+        'Elige un apartado y escribe cuánto quieres guardar. Tu plata sigue en tu cuenta.',
       targetId: 'pocket_amount_input',
     },
     {
-      id: 'pockets_effect',
-      label: '¿Se bloquea mi dinero?',
+      id: 'pockets_balance',
+      label: 'Entender mi saldo',
       responseText:
-        'No se envía afuera. Solo se reserva en tu cuenta para que no lo gastes por error.',
+        'Tu disponible es tu saldo menos lo que guardaste en apartados.',
       targetId: 'pocket_list',
     },
   ],
   history: [
     {
       id: 'history_filter',
-      label: '¿Cómo leo mis movimientos?',
+      label: 'Cómo leer mis movimientos',
       responseText:
         'Aquí ves tus cobros, envíos y apartados ordenados del más reciente al más antiguo.',
       targetId: 'history_list',
     },
     {
       id: 'history_pending',
-      label: '¿Cómo filtro mis recibos?',
+      label: 'Cómo filtrar mis recibos',
       responseText:
-        'Usa los botones de filtro arriba para ver solo entradas, salidas, apartados o efectivo.',
+        'Usa los filtros arriba para ver solo entradas, salidas, apartados o efectivo.',
       targetId: 'history_filters',
     },
     {
       id: 'history_practice',
-      label: '¿Estos datos son reales?',
+      label: 'Qué significa la banda superior',
       responseText:
-        'Si ves la banda PRÁCTICA arriba, todos los montos y recibos son de ejemplo.',
+        'Si ves PRÁCTICA arriba, todos los montos y recibos son de ejemplo.',
       targetId: 'history_list',
     },
   ],
   cash: [
     {
-      id: 'cash_sim',
-      label: '¿Esto es efectivo real?',
+      id: 'cash_fee',
+      label: 'Qué es la comisión',
       responseText:
-        'No. Esta vista es una simulación de MockRamp con montos ficticios para practicar.',
+        'El proveedor cobra este valor. Revisa el total antes de seguir.',
       targetId: 'cash_quote_btn',
     },
     {
-      id: 'cash_amount',
-      label: '¿Cómo simulo un monto?',
+      id: 'cash_rate',
+      label: 'Cómo funciona el cambio',
       responseText:
-        'Escribe un monto de ejemplo para ver cómo sería una cotización y su costo.',
+        'Indica cuántos pesos equivale cada USDC en esta cotización.',
       targetId: 'cash_amount_input',
-    },
-    {
-      id: 'cash_docs',
-      label: '¿Debo subir documentos?',
-      responseText:
-        'Nunca subas documentos reales aquí. En el piloto todo es simulado.',
-      targetId: 'cash_quote_btn',
     },
   ],
 };

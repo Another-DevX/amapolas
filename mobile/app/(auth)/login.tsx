@@ -1,26 +1,31 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { AccountMismatchError } from '@/api/client';
 import { useSession } from '@/auth/SessionContext';
 import { getPendingSignup, PendingSignupState } from '@/auth/turnkeyWallet';
 import { BigButton } from '@/components/BigButton';
+import { PoppyFlowerSvg, PoppyPlantSvg } from '@/components/BotanicalArt';
 import { ScreenShell } from '@/components/ScreenShell';
-import { getPalette, LAYOUT, TYPOGRAPHY } from '@/theme/tokens';
+import { StateView } from '@/components/StateView';
+import { FONTS, getPalette } from '@/theme/tokens';
 
 type QaScenario = 'normal' | 'cancel' | 'timeout' | 'different_google';
+type LoginViewState = 'login' | 'loading' | 'cancelled' | 'error';
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { signIn, env, session, providerMode } = useSession();
+  const { signIn, session } = useSession();
+  const env = 'practica' as const;
   const palette = getPalette(env);
 
-  const [busy, setBusy] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [viewState, setViewState] = useState<LoginViewState>('login');
+  const [errorMessage, setErrorMessage] = useState<string>(
+    'Revisa tu conexión e inténtalo|con la misma cuenta de Google.',
+  );
   const [pendingSignup, setPendingSignup] = useState<PendingSignupState | null>(null);
 
-  // Subtle hackathon QA helper ONLY for pilot-blocking tests (never real payments or seeds)
+  // Subtle pilot QA test toggle hidden in a tiny footer link
   const [showPilotQa, setShowPilotQa] = useState(false);
   const [qaScenario, setQaScenario] = useState<QaScenario>('normal');
 
@@ -35,9 +40,7 @@ export default function LoginScreen() {
   }, []);
 
   const handleGoogleSignIn = async () => {
-    setBusy(true);
-    setErrorMessage(null);
-    setStatusMessage(null);
+    setViewState('loading');
 
     try {
       const result = await signIn({
@@ -51,9 +54,7 @@ export default function LoginScreen() {
       });
 
       if (!result) {
-        setStatusMessage(
-          'Cancelaste el inicio con Google. Sigues fuera de tu cuenta.',
-        );
+        setViewState('cancelled');
         return;
       }
 
@@ -68,272 +69,260 @@ export default function LoginScreen() {
       } else if (err instanceof Error) {
         setErrorMessage(err.message);
       } else {
-        setErrorMessage('No pudimos completar el inicio con Google.');
+        setErrorMessage(
+          'Revisa tu conexión e inténtalo|con la misma cuenta de Google.',
+        );
       }
-    } finally {
-      setBusy(false);
+      setViewState('error');
     }
   };
 
-  return (
-    <ScreenShell
-      title="Amapolas"
-      subtitle="Entra con tu cuenta de Google para practicar ventas y apartados sin administrar llaves."
-      env="practica"
-      reserveFlowerSpace={false}
-    >
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: palette.surface, borderColor: palette.border },
-        ]}
-      >
-        <Text
-          style={[styles.cardTitle, { color: palette.text }]}
-          maxFontSizeMultiplier={2}
-        >
-          Acceso único y seguro
-        </Text>
-        <Text
-          style={[styles.cardBody, { color: palette.textMuted }]}
-          maxFontSizeMultiplier={2}
-        >
-          El selector y el consentimiento pertenecen a Google. No guardamos
-          frases semilla en tu teléfono.
-        </Text>
+  if (viewState === 'loading') {
+    return (
+      <ScreenShell title="Acceso" env={env} reserveFlowerSpace={false}>
+        <StateView
+          icon="RefreshCw"
+          title="Abriendo tu billetera…"
+          message="Verificando tu cuenta de Google"
+          env={env}
+          testID="login-loading-state"
+        />
+      </ScreenShell>
+    );
+  }
 
-        <View
-          style={[
-            styles.providerPill,
-            { backgroundColor: palette.surfaceAlt, borderColor: palette.border },
-          ]}
-          testID="turnkey-provider-pill"
-        >
+  if (viewState === 'cancelled') {
+    return (
+      <ScreenShell
+        title="Acceso"
+        onBack={() => setViewState('login')}
+        env={env}
+        reserveFlowerSpace={false}
+      >
+        <StateView
+          icon="Lock"
+          title="Acceso cancelado"
+          message="Tu sesión sigue cerrada."
+          primaryLabel="Volver"
+          onPrimary={() => setViewState('login')}
+          env={env}
+          testID="login-cancelled-state"
+        />
+      </ScreenShell>
+    );
+  }
+
+  if (viewState === 'error') {
+    return (
+      <ScreenShell
+        title="Acceso"
+        onBack={() => setViewState('login')}
+        env={env}
+        reserveFlowerSpace={false}
+      >
+        <StateView
+          icon="WifiOff"
+          title="No pudimos entrar"
+          message={errorMessage}
+          primaryLabel="Volver a intentar"
+          onPrimary={() => setViewState('login')}
+          env={env}
+          testID="login-error-state"
+        />
+      </ScreenShell>
+    );
+  }
+
+  return (
+    <ScreenShell hideHeader env={env} reserveFlowerSpace={false}>
+      <View style={styles.container}>
+        <View style={styles.brandRow}>
+          <PoppyFlowerSvg env={env} size={46} />
           <Text
-            style={[styles.providerPillText, { color: palette.textMuted }]}
+            style={[styles.brandTitle, { color: palette.ink }]}
+            accessibilityRole="header"
             maxFontSizeMultiplier={2}
           >
-            {providerMode === 'turnkey_wallet_kit'
-              ? 'Proveedor: Turnkey WalletKit (Google OAuth)'
-              : 'Proveedor: Turnkey WalletKit (modo demo local sin llaves .env)'}
+            Amapolas
           </Text>
         </View>
 
-        {pendingSignup ? (
-          <View
-            style={[
-              styles.noticeBox,
-              { backgroundColor: palette.surfaceAlt, borderColor: palette.accent },
-            ]}
-            accessible
-            accessibilityRole="alert"
-          >
-            <Text
-              style={[styles.noticeTitle, { color: palette.text }]}
-              maxFontSizeMultiplier={2}
-            >
-              Alta pendiente detectada
-            </Text>
-            <Text
-              style={[styles.noticeBody, { color: palette.textMuted }]}
-              maxFontSizeMultiplier={2}
-            >
-              Recuperaremos tu registro pendiente antes de crear uno nuevo.
-            </Text>
-          </View>
-        ) : null}
+        <View style={styles.plantWrap}>
+          <PoppyPlantSvg env={env} width={145} height={235} />
+        </View>
 
-        {statusMessage ? (
-          <View
-            style={[
-              styles.noticeBox,
-              { backgroundColor: palette.surfaceAlt, borderColor: palette.border },
-            ]}
-            accessible
-            accessibilityRole="alert"
-          >
-            <Text
-              style={[styles.noticeBody, { color: palette.text }]}
-              maxFontSizeMultiplier={2}
-            >
-              {statusMessage}
-            </Text>
-          </View>
-        ) : null}
-
-        {errorMessage ? (
-          <View
-            style={[
-              styles.noticeBox,
-              { backgroundColor: palette.dangerBg, borderColor: palette.danger },
-            ]}
-            accessible
-            accessibilityRole="alert"
-          >
-            <Text
-              style={[styles.noticeBody, { color: palette.danger }]}
-              maxFontSizeMultiplier={2}
-            >
-              {errorMessage}
-            </Text>
-          </View>
-        ) : null}
+        <Text
+          style={[styles.subtitle, { color: palette.ink }]}
+          maxFontSizeMultiplier={2}
+        >
+          Tu negocio, en tus manos.
+        </Text>
 
         {/* Login button is strictly NEVER wrapped in GuideTarget */}
-        <BigButton
-          label={
-            pendingSignup
-              ? 'Recuperar y continuar con Google'
-              : 'Continuar con Google'
-          }
-          onPress={handleGoogleSignIn}
-          env="practica"
-          loading={busy}
-          accessibilityHint="Abre el acceso con tu cuenta de Google en modo práctica"
-          testID="google-login-button"
-        />
-      </View>
-
-      <View
-        style={[
-          styles.qaCard,
-          { backgroundColor: palette.surface, borderColor: palette.border },
-        ]}
-      >
-        <View style={styles.qaHeader}>
-          <Text
-            style={[styles.qaLabel, { color: palette.textMuted }]}
-            maxFontSizeMultiplier={2}
-          >
-            Pruebas piloto (Práctica)
-          </Text>
-          <Switch
-            value={showPilotQa}
-            onValueChange={(val) => {
-              setShowPilotQa(val);
-              if (!val) setQaScenario('normal');
-            }}
-            accessibilityLabel="Mostrar opciones de pruebas piloto en práctica"
+        <View style={styles.ctaWrap}>
+          <BigButton
+            label={
+              pendingSignup
+                ? 'Recuperar y continuar con Google'
+                : 'Continuar con Google'
+            }
+            onPress={handleGoogleSignIn}
+            env={env}
+            variant="secondary"
+            accessibilityHint="Abre el acceso con tu cuenta de Google en modo práctica"
+            testID="google-login-button"
           />
         </View>
 
-        {showPilotQa ? (
-          <View style={styles.qaOptions}>
-            {(
-              [
-                { id: 'normal', label: 'Flujo normal (Google + Stellar)' },
-                { id: 'cancel', label: 'Simular cancelación de Google' },
-                { id: 'timeout', label: 'Simular timeout (alta pendiente)' },
-                { id: 'different_google', label: 'Simular otra cuenta Google' },
-              ] as const
-            ).map((opt) => {
-              const selected = qaScenario === opt.id;
-              return (
-                <Pressable
-                  key={opt.id}
-                  onPress={() => setQaScenario(opt.id)}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected }}
-                  style={[
-                    styles.qaChip,
-                    {
-                      backgroundColor: selected
-                        ? palette.surfaceAlt
-                        : palette.surface,
-                      borderColor: selected ? palette.primary : palette.border,
-                    },
-                  ]}
-                >
-                  <Text
+        <Text
+          style={[styles.caption, { color: palette.ink }]}
+          maxFontSizeMultiplier={2}
+        >
+          Usa siempre la misma cuenta.
+        </Text>
+
+        <View style={styles.pilotFooter}>
+          <Pressable
+            onPress={() => {
+              const next = !showPilotQa;
+              setShowPilotQa(next);
+              if (!next) setQaScenario('normal');
+            }}
+            accessibilityRole="button"
+            hitSlop={10}
+            style={styles.pilotToggle}
+          >
+            <Text style={[styles.pilotToggleText, { color: palette.ink }]}>
+              {showPilotQa ? 'Ocultar opciones piloto' : 'Opciones piloto'}
+            </Text>
+          </Pressable>
+
+          {showPilotQa ? (
+            <View
+              style={[
+                styles.qaBox,
+                { backgroundColor: palette.light, borderColor: palette.line },
+              ]}
+            >
+              {(
+                [
+                  { id: 'normal', label: 'Flujo normal (Google + Stellar)' },
+                  { id: 'cancel', label: 'Simular cancelación de Google' },
+                  { id: 'timeout', label: 'Simular timeout (alta pendiente)' },
+                  { id: 'different_google', label: 'Simular otra cuenta Google' },
+                ] as const
+              ).map((opt) => {
+                const selected = qaScenario === opt.id;
+                return (
+                  <Pressable
+                    key={opt.id}
+                    onPress={() => setQaScenario(opt.id)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected }}
                     style={[
-                      styles.qaChipText,
+                      styles.qaChip,
                       {
-                        color: selected ? palette.primary : palette.text,
-                        fontWeight: selected ? '700' : '500',
+                        backgroundColor: selected ? palette.soft : palette.bg,
+                        borderColor: selected ? palette.cta : palette.line,
                       },
                     ]}
-                    maxFontSizeMultiplier={2}
                   >
-                    {selected ? '● ' : '○ '}
-                    {opt.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        ) : null}
+                    <Text
+                      style={[
+                        styles.qaChipText,
+                        {
+                          color: palette.ink,
+                          fontWeight: selected ? '700' : '400',
+                        },
+                      ]}
+                      maxFontSizeMultiplier={2}
+                    >
+                      {selected ? '● ' : '○ '}
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
+        </View>
       </View>
     </ScreenShell>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    borderWidth: 1.5,
-    borderRadius: LAYOUT.cardRadius,
-    padding: 20,
-    gap: 16,
+  container: {
+    flex: 1,
+    alignItems: 'center',
+    paddingTop: 28,
+    paddingBottom: 16,
+    gap: 18,
   },
-  cardTitle: {
-    fontSize: TYPOGRAPHY.heading,
-    fontWeight: '800',
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
   },
-  cardBody: {
-    fontSize: TYPOGRAPHY.body,
-    lineHeight: 26,
+  brandTitle: {
+    fontFamily: FONTS.serif,
+    fontSize: 34,
+    fontWeight: '700',
   },
-  providerPill: {
+  plantWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginVertical: 4,
+  },
+  subtitle: {
+    fontFamily: FONTS.sans,
+    fontSize: 22,
+    textAlign: 'center',
+    marginTop: 4,
+  },
+  ctaWrap: {
+    width: '100%',
+    marginTop: 8,
+  },
+  caption: {
+    fontFamily: FONTS.sans,
+    fontSize: 17,
+    textAlign: 'center',
+    opacity: 0.9,
+  },
+  pilotFooter: {
+    width: '100%',
+    alignItems: 'center',
+    marginTop: 20,
+    gap: 10,
+  },
+  pilotToggle: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+  },
+  pilotToggleText: {
+    fontFamily: FONTS.sans,
+    fontSize: 13,
+    opacity: 0.45,
+    textDecorationLine: 'underline',
+  },
+  qaBox: {
+    width: '100%',
+    borderRadius: 15,
+    borderWidth: 1,
+    padding: 12,
+    gap: 8,
+  },
+  qaChip: {
+    minHeight: 44,
     borderWidth: 1,
     borderRadius: 10,
     paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  providerPillText: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  noticeBox: {
-    borderWidth: 1.5,
-    borderRadius: 12,
-    padding: 14,
-    gap: 6,
-  },
-  noticeTitle: {
-    fontSize: TYPOGRAPHY.body,
-    fontWeight: '800',
-  },
-  noticeBody: {
-    fontSize: TYPOGRAPHY.body,
-    lineHeight: 25,
-  },
-  qaCard: {
-    borderWidth: 1,
-    borderRadius: LAYOUT.cardRadius,
-    padding: 16,
-    gap: 12,
-  },
-  qaHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    minHeight: LAYOUT.minTouchTarget,
-  },
-  qaLabel: {
-    fontSize: TYPOGRAPHY.body,
-    fontWeight: '700',
-  },
-  qaOptions: {
-    gap: 10,
-  },
-  qaChip: {
-    minHeight: LAYOUT.minTouchTarget,
-    borderWidth: 1.5,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
     justifyContent: 'center',
   },
   qaChipText: {
-    fontSize: TYPOGRAPHY.body,
+    fontFamily: FONTS.sans,
+    fontSize: 15,
   },
 });

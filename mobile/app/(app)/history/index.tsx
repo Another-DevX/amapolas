@@ -1,14 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Modal, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { LedgerEvent } from '@/api/types';
 import { useSession } from '@/auth/SessionContext';
-import { AmountText } from '@/components/AmountText';
 import { BigButton } from '@/components/BigButton';
-import { PracticeBanner } from '@/components/PracticeBanner';
+import { ListRow } from '@/components/ListRow';
+import { type IconName } from '@/components/LucideIcon';
 import { ScreenShell } from '@/components/ScreenShell';
+import { SummaryCard } from '@/components/SummaryCard';
 import { GuideTarget, useFlowerGuide } from '@/guide';
 import { useLedger } from '@/hooks/useAmapolasApi';
-import { getPalette, LAYOUT, TYPOGRAPHY } from '@/theme/tokens';
+import { FONTS, getPalette } from '@/theme/tokens';
 import { formatPesos, formatReceiptExport } from '@/utils/format';
 
 type FilterId = 'ALL' | 'IN' | 'OUT' | 'POCKETS' | 'CASH';
@@ -24,25 +26,73 @@ const FILTERS: { id: FilterId; label: string }[] = [
 function labelForType(type: LedgerEvent['type']): string {
   switch (type) {
     case 'PRACTICE_FAUCET':
-      return 'Saldo inicial de práctica';
+      return 'Saldo inicial';
     case 'SALE_CONFIRMED':
-      return 'Venta cobrada';
+      return 'Venta';
     case 'SALE_UNDERPAID':
-      return 'Pago parcial recibido';
+      return 'Pago parcial';
     case 'TRANSFER_SENT':
-      return 'Envío de plata';
+      return 'Envío';
     case 'POCKET_DEPOSIT':
-      return 'Apartado guardado';
+      return 'Apartado';
     case 'POCKET_WITHDRAW':
-      return 'Retiro de apartado';
+      return 'Retiro apartado';
     case 'MOCKRAMP_CASH_IN':
-      return 'Efectivo simulado recibido';
+      return 'Ingreso efectivo';
     case 'MOCKRAMP_CASH_OUT':
-      return 'Efectivo simulado retirado';
+      return 'Retiro efectivo';
   }
 }
 
+function iconForType(type: LedgerEvent['type']): IconName {
+  switch (type) {
+    case 'SALE_CONFIRMED':
+    case 'SALE_UNDERPAID':
+    case 'PRACTICE_FAUCET':
+      return 'Store';
+    case 'TRANSFER_SENT':
+      return 'ArrowUpRight';
+    case 'POCKET_DEPOSIT':
+    case 'POCKET_WITHDRAW':
+      return 'Layers';
+    case 'MOCKRAMP_CASH_IN':
+    case 'MOCKRAMP_CASH_OUT':
+      return 'Banknote';
+  }
+}
+
+function isOutgoing(type: LedgerEvent['type']): boolean {
+  return (
+    type === 'TRANSFER_SENT' ||
+    type === 'POCKET_DEPOSIT' ||
+    type === 'MOCKRAMP_CASH_OUT'
+  );
+}
+
+function formatSigned(event: LedgerEvent): string {
+  const prefix = isOutgoing(event.type) ? '−' : '+';
+  return `${prefix}${formatPesos(Math.abs(event.amountCents))}`;
+}
+
+function formatTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
+}
+
+function isToday(iso: string): boolean {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return false;
+  const now = new Date();
+  return (
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  );
+}
+
 export default function HistoryScreen() {
+  const router = useRouter();
   const { env } = useSession();
   const palette = getPalette(env);
   const { registerScreen } = useFlowerGuide();
@@ -58,41 +108,98 @@ export default function HistoryScreen() {
   const filtered = useMemo(() => {
     const items = ledger.data ?? [];
     if (filter === 'ALL') return items;
-    if (filter === 'IN')
+    if (filter === 'IN') {
       return items.filter(
         (e) =>
           e.type === 'SALE_CONFIRMED' ||
           e.type === 'SALE_UNDERPAID' ||
           e.type === 'PRACTICE_FAUCET',
       );
+    }
     if (filter === 'OUT') return items.filter((e) => e.type === 'TRANSFER_SENT');
-    if (filter === 'POCKETS')
+    if (filter === 'POCKETS') {
       return items.filter(
         (e) => e.type === 'POCKET_DEPOSIT' || e.type === 'POCKET_WITHDRAW',
       );
+    }
     return items.filter(
       (e) => e.type === 'MOCKRAMP_CASH_IN' || e.type === 'MOCKRAMP_CASH_OUT',
     );
   }, [ledger.data, filter]);
 
+  const { todayItems, earlierItems } = useMemo(() => {
+    const today: LedgerEvent[] = [];
+    const earlier: LedgerEvent[] = [];
+    for (const item of filtered) {
+      if (isToday(item.createdAt)) today.push(item);
+      else earlier.push(item);
+    }
+    return { todayItems: today, earlierItems: earlier };
+  }, [filtered]);
+
   const handleExport = async (event: LedgerEvent) => {
     const message = formatReceiptExport({
       env: event.env,
-      title: labelForType(event.type),
+      title: event.title || labelForType(event.type),
       amountCents: event.amountCents,
       reference: event.reference || event.id,
+      counterparty: event.counterparty || undefined,
       timestampIso: event.createdAt,
       txHash: event.txHash || undefined,
     });
     await Share.share({ message });
   };
 
+  // Detail receipt view matching views.cjs `receipt` / `paid`
+  if (selected) {
+    const rows: [string, string][] = [];
+    if (selected.counterparty) {
+      rows.push([isOutgoing(selected.type) ? 'Para' : 'De', selected.counterparty]);
+    }
+    rows.push(['Concepto', selected.title || labelForType(selected.type)]);
+    rows.push(['Estado', isOutgoing(selected.type) ? 'Enviado' : 'Recibido']);
+    const timeStr = formatTime(selected.createdAt);
+    if (timeStr) rows.push(['Hora', timeStr]);
+    if (selected.reference) rows.push(['Referencia', selected.reference]);
+
+    return (
+      <ScreenShell
+        title="Movimiento"
+        onBack={() => setSelected(null)}
+        env={selected.env}
+      >
+        <View style={styles.detailWrap}>
+          <Text
+            style={[styles.signedAmount, { color: palette.ink }]}
+            maxFontSizeMultiplier={2}
+          >
+            {formatSigned(selected)}
+          </Text>
+
+          <SummaryCard env={selected.env} rows={rows} />
+
+          <View style={styles.detailActions}>
+            <BigButton
+              label="Listo"
+              onPress={() => setSelected(null)}
+              env={selected.env}
+              variant="primary"
+            />
+            <BigButton
+              label="Compartir recibo"
+              icon="Share2"
+              onPress={() => handleExport(selected)}
+              env={selected.env}
+              variant="secondary"
+            />
+          </View>
+        </View>
+      </ScreenShell>
+    );
+  }
+
   return (
-    <ScreenShell
-      title="Historial y recibos"
-      subtitle="Toca cualquier movimiento para ver su recibo y exportarlo."
-      env={env}
-    >
+    <ScreenShell title="Movimientos" onBack={() => router.back()} env={env}>
       <GuideTarget targetId="history_filters">
         <View style={styles.filterWrap}>
           {FILTERS.map((f) => {
@@ -106,15 +213,14 @@ export default function HistoryScreen() {
                 style={[
                   styles.chip,
                   {
-                    backgroundColor: active ? palette.primary : palette.surface,
-                    borderColor: active ? palette.primary : palette.border,
+                    backgroundColor: active ? palette.cta : palette.light,
                   },
                 ]}
               >
                 <Text
                   style={[
                     styles.chipText,
-                    { color: active ? palette.primaryText : palette.text },
+                    { color: active ? '#ffffff' : palette.ink },
                   ]}
                   maxFontSizeMultiplier={2}
                 >
@@ -127,139 +233,67 @@ export default function HistoryScreen() {
       </GuideTarget>
 
       <GuideTarget targetId="history_list">
-        <View style={styles.list}>
+        <View style={styles.listWrap}>
           {filtered.length === 0 ? (
-            <View
-              style={[
-                styles.emptyCard,
-                { backgroundColor: palette.surface, borderColor: palette.border },
-              ]}
+            <Text
+              style={[styles.emptyText, { color: palette.ink }]}
+              maxFontSizeMultiplier={2}
             >
-              <Text
-                style={[styles.emptyText, { color: palette.textMuted }]}
-                maxFontSizeMultiplier={2}
-              >
-                No hay movimientos en esta categoría todavía.
-              </Text>
-            </View>
+              No hay movimientos en esta categoría todavía.
+            </Text>
           ) : (
-            filtered.map((item) => (
-              <Pressable
-                key={item.id}
-                onPress={() => setSelected(item)}
-                accessibilityRole="button"
-                accessibilityLabel={`${item.title || labelForType(item.type)} por ${formatPesos(item.amountCents)}`}
-                style={[
-                  styles.itemCard,
-                  { backgroundColor: palette.surface, borderColor: palette.border },
-                ]}
-              >
-                <View style={styles.itemLeft}>
+            <>
+              {todayItems.length > 0 ? (
+                <View style={styles.group}>
                   <Text
-                    style={[styles.itemTitle, { color: palette.text }]}
+                    style={[styles.groupTitle, { color: palette.ink }]}
                     maxFontSizeMultiplier={2}
                   >
-                    {item.title || labelForType(item.type)}
+                    Hoy
                   </Text>
-                  <Text
-                    style={[styles.itemMeta, { color: palette.textMuted }]}
-                    maxFontSizeMultiplier={2}
-                  >
-                    {item.reference || item.id}
-                    {item.counterparty ? ` · ${item.counterparty}` : ''}
-                  </Text>
+                  {todayItems.map((item) => (
+                    <ListRow
+                      key={item.id}
+                      title={item.title || labelForType(item.type)}
+                      subtitle={[item.counterparty, formatTime(item.createdAt)]
+                        .filter(Boolean)
+                        .join(' · ')}
+                      value={formatSigned(item)}
+                      icon={iconForType(item.type)}
+                      env={env}
+                      onPress={() => setSelected(item)}
+                    />
+                  ))}
                 </View>
-                <Text
-                  style={[styles.itemAmount, { color: palette.primary }]}
-                  maxFontSizeMultiplier={2}
-                >
-                  {formatPesos(item.amountCents)}
-                </Text>
-              </Pressable>
-            ))
+              ) : null}
+
+              {earlierItems.length > 0 ? (
+                <View style={styles.group}>
+                  <Text
+                    style={[styles.groupTitle, { color: palette.ink }]}
+                    maxFontSizeMultiplier={2}
+                  >
+                    Anteriores
+                  </Text>
+                  {earlierItems.map((item) => (
+                    <ListRow
+                      key={item.id}
+                      title={item.title || labelForType(item.type)}
+                      subtitle={[item.counterparty, formatTime(item.createdAt)]
+                        .filter(Boolean)
+                        .join(' · ')}
+                      value={formatSigned(item)}
+                      icon={iconForType(item.type)}
+                      env={env}
+                      onPress={() => setSelected(item)}
+                    />
+                  ))}
+                </View>
+              ) : null}
+            </>
           )}
         </View>
       </GuideTarget>
-
-      <Modal
-        visible={Boolean(selected)}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setSelected(null)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View
-            style={[
-              styles.modalCard,
-              { backgroundColor: palette.surface, borderColor: palette.primary },
-            ]}
-            accessible
-          >
-            <PracticeBanner env={selected?.env ?? env} />
-            <Text style={[styles.modalTitle, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              {selected ? labelForType(selected.type) : ''}
-            </Text>
-            {selected ? <AmountText amountCents={selected.amountCents} env={selected.env} /> : null}
-
-            <View style={styles.detailRow}>
-              <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-                Referencia
-              </Text>
-              <Text style={[styles.detailVal, { color: palette.text }]} maxFontSizeMultiplier={2}>
-                {selected?.reference || selected?.id}
-              </Text>
-            </View>
-
-            <View style={styles.detailRow}>
-              <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-                Tipo
-              </Text>
-              <Text style={[styles.detailVal, { color: palette.text }]} maxFontSizeMultiplier={2}>
-                {selected?.type}
-              </Text>
-            </View>
-
-            <View style={styles.detailRow}>
-              <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-                Fecha
-              </Text>
-              <Text style={[styles.detailVal, { color: palette.text }]} maxFontSizeMultiplier={2}>
-                {selected?.createdAt}
-              </Text>
-            </View>
-
-            {selected?.txHash ? (
-              <View style={styles.detailRow}>
-                <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-                  Hash
-                </Text>
-                <Text
-                  style={[styles.detailVal, { color: palette.text }]}
-                  numberOfLines={1}
-                  ellipsizeMode="middle"
-                  maxFontSizeMultiplier={2}
-                >
-                  {selected.txHash}
-                </Text>
-              </View>
-            ) : null}
-
-            {selected ? (
-              <BigButton
-                label="Exportar recibo"
-                onPress={() => handleExport(selected)}
-                env={selected.env}
-              />
-            ) : null}
-            <BigButton
-              label="Cerrar"
-              onPress={() => setSelected(null)}
-              env={env}
-              variant="secondary"
-            />
-          </View>
-        </View>
-      </Modal>
     </ScreenShell>
   );
 }
@@ -271,81 +305,47 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   chip: {
-    minHeight: LAYOUT.minTouchTarget,
-    borderWidth: 1.5,
-    borderRadius: 12,
+    minHeight: 40,
+    borderRadius: 999,
     paddingHorizontal: 14,
     justifyContent: 'center',
   },
   chipText: {
-    fontSize: TYPOGRAPHY.body,
+    fontFamily: FONTS.sans,
+    fontSize: 15,
     fontWeight: '700',
   },
-  list: {
-    gap: 12,
+  listWrap: {
+    gap: 18,
   },
-  emptyCard: {
-    borderWidth: 1.5,
-    borderRadius: LAYOUT.cardRadius,
-    padding: 20,
-  },
-  emptyText: {
-    fontSize: TYPOGRAPHY.body,
-  },
-  itemCard: {
-    minHeight: 68,
-    borderWidth: 1.5,
-    borderRadius: LAYOUT.cardRadius,
-    padding: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  itemLeft: {
-    flex: 1,
+  group: {
     gap: 4,
   },
-  itemTitle: {
-    fontSize: TYPOGRAPHY.body,
-    fontWeight: '800',
-  },
-  itemMeta: {
-    fontSize: 16,
-  },
-  itemAmount: {
-    fontSize: TYPOGRAPHY.bodyLarge,
-    fontWeight: '800',
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  modalCard: {
-    borderWidth: 2,
-    borderRadius: LAYOUT.cardRadius,
-    padding: 20,
-    gap: 14,
-  },
-  modalTitle: {
-    fontSize: TYPOGRAPHY.heading,
-    fontWeight: '800',
-  },
-  detailRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 12,
-  },
-  detailKey: {
-    fontSize: TYPOGRAPHY.body,
-  },
-  detailVal: {
-    fontSize: TYPOGRAPHY.body,
+  groupTitle: {
+    fontFamily: FONTS.sans,
+    fontSize: 19,
     fontWeight: '700',
-    flexShrink: 1,
-    textAlign: 'right',
+    marginTop: 6,
+  },
+  emptyText: {
+    fontFamily: FONTS.sans,
+    fontSize: 18,
+    textAlign: 'center',
+    paddingVertical: 24,
+    opacity: 0.75,
+  },
+  detailWrap: {
+    gap: 20,
+    paddingTop: 8,
+  },
+  signedAmount: {
+    fontFamily: FONTS.serif,
+    fontSize: 52,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  detailActions: {
+    gap: 12,
+    marginTop: 8,
   },
 });

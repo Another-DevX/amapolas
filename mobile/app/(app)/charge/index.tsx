@@ -1,53 +1,33 @@
 import React, { useEffect, useState } from 'react';
 import { Share, StyleSheet, Text, TextInput, View } from 'react-native';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { Controller, useForm } from 'react-hook-form';
-import { z } from 'zod';
+import { useRouter } from 'expo-router';
 import { Charge } from '@/api/types';
 import { useSession } from '@/auth/SessionContext';
+import { AmountKeypad } from '@/components/AmountKeypad';
 import { AmountText } from '@/components/AmountText';
 import { BigButton } from '@/components/BigButton';
-import { PracticeBanner } from '@/components/PracticeBanner';
+import { LucideIcon } from '@/components/LucideIcon';
 import { QrCodeSvg } from '@/components/QrCodeSvg';
 import { ScreenShell } from '@/components/ScreenShell';
+import { StateView } from '@/components/StateView';
 import { GuideTarget, useFlowerGuide } from '@/guide';
 import { useChargeStatus, useCreateCharge } from '@/hooks/useAmapolasApi';
-import { getPalette, LAYOUT, TYPOGRAPHY } from '@/theme/tokens';
+import { FONTS, getPalette, PRACTICE_BANNER_TEXT } from '@/theme/tokens';
 import { formatPesos, formatReceiptExport } from '@/utils/format';
 
-const chargeSchema = z.object({
-  amount: z
-    .string()
-    .trim()
-    .refine((v) => /^\d+$/.test(v) && Number(v) >= 100, {
-      message: 'Ingresa un monto válido en pesos (mínimo $100).',
-    }),
-  note: z.string().max(28, 'Máximo 28 caracteres').optional(),
-});
-
-type ChargeFormValues = z.infer<typeof chargeSchema>;
-
 export default function ChargeScreen() {
+  const router = useRouter();
   const { env } = useSession();
   const palette = getPalette(env);
   const { registerScreen, registerFieldHandler } = useFlowerGuide();
 
+  const [rawPesos, setRawPesos] = useState('15000');
+  const [note, setNote] = useState('');
   const [activeCharge, setActiveCharge] = useState<Charge | null>(null);
   const createCharge = useCreateCharge();
 
-  const {
-    control,
-    handleSubmit,
-    getValues,
-    setValue,
-    formState: { errors },
-  } = useForm<ChargeFormValues>({
-    resolver: zodResolver(chargeSchema),
-    defaultValues: {
-      amount: '',
-      note: '',
-    },
-  });
+  const amountPesos = Number(rawPesos) || 0;
+  const amountCents = amountPesos * 100;
 
   const shouldPoll =
     Boolean(activeCharge) &&
@@ -68,26 +48,43 @@ export default function ChargeScreen() {
 
   useEffect(() => {
     const unsubAmount = registerFieldHandler('amount', {
-      getValue: () => getValues('amount'),
-      setValue: (v) => setValue('amount', v.replace(/[^\d]/g, ''), { shouldValidate: true }),
+      getValue: () => rawPesos,
+      setValue: (v) => setRawPesos(v.replace(/[^\d]/g, '').slice(0, 8)),
     });
     const unsubNote = registerFieldHandler('note', {
-      getValue: () => getValues('note') ?? '',
-      setValue: (v) => setValue('note', v.slice(0, 28), { shouldValidate: true }),
+      getValue: () => note,
+      setValue: (v) => setNote(v.slice(0, 28)),
     });
     return () => {
       unsubAmount();
       unsubNote();
     };
-  }, [registerFieldHandler, getValues, setValue]);
+  }, [registerFieldHandler, rawPesos, note]);
 
-  const onSubmit = async (values: ChargeFormValues) => {
-    const amountCents = Number(values.amount) * 100;
+  const handleDigit = (digit: string) => {
+    setRawPesos((prev) => {
+      const next = prev === '0' ? digit : `${prev}${digit}`;
+      return next.slice(0, 8);
+    });
+  };
+
+  const handleBackspace = () => {
+    setRawPesos((prev) => (prev.length <= 1 ? '' : prev.slice(0, -1)));
+  };
+
+  const handleCreateCharge = async () => {
+    if (amountPesos < 100) return;
     const created = await createCharge.mutateAsync({
       amountCents,
-      note: values.note?.trim() || undefined,
+      note: note.trim() || undefined,
     });
     setActiveCharge(created);
+  };
+
+  const handleShareLink = async (charge: Charge) => {
+    const prefix = env === 'practica' ? `${PRACTICE_BANNER_TEXT}\n` : '';
+    const message = `${prefix}Enlace de cobro Amapolas\nValor de la venta: ${formatPesos(charge.amountCents)}\nRef: ${charge.reference}\nNo incluye tu saldo.`;
+    await Share.share({ message });
   };
 
   const handleShareReceipt = async (charge: Charge) => {
@@ -104,90 +101,27 @@ export default function ChargeScreen() {
 
   const resetCharge = () => {
     setActiveCharge(null);
-    setValue('amount', '');
-    setValue('note', '');
+    setRawPesos('15000');
+    setNote('');
   };
 
   // Step 3b: CONFIRMED receipt
   if (currentCharge && currentCharge.status === 'CONFIRMED') {
     return (
-      <ScreenShell
-        title="Venta confirmada"
-        subtitle="El pago en Stellar Testnet fue verificado."
-        env={env}
-      >
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: palette.surface, borderColor: palette.primary },
-          ]}
+      <ScreenShell hideHeader env={env}>
+        <StateView
+          icon="Check"
+          title="Pago recibido"
+          amount={formatPesos(currentCharge.amountCents)}
+          message={currentCharge.note || `Ref. ${currentCharge.reference}`}
+          primaryLabel="Listo"
+          onPrimary={() => router.replace('/(app)')}
+          secondaryLabel="Compartir recibo"
+          onSecondary={() => handleShareReceipt(currentCharge)}
+          secondaryVariant="secondary"
+          env={env}
           testID="charge-confirmed-receipt"
-        >
-          <PracticeBanner env={env} />
-          <Text
-            style={[styles.sectionLabel, { color: palette.primary }]}
-            maxFontSizeMultiplier={2}
-          >
-            Monto exacto recibido
-          </Text>
-          <AmountText amountCents={currentCharge.amountCents} env={env} size="large" />
-
-          <View style={styles.detailRow}>
-            <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-              Referencia
-            </Text>
-            <Text style={[styles.detailVal, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              {currentCharge.reference}
-            </Text>
-          </View>
-
-          <View style={styles.detailRow}>
-            <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-              Activo
-            </Text>
-            <Text style={[styles.detailVal, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              {currentCharge.assetCode} (Testnet)
-            </Text>
-          </View>
-
-          {currentCharge.txHash ? (
-            <View style={styles.detailRow}>
-              <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-                Hash
-              </Text>
-              <Text
-                style={[styles.detailVal, { color: palette.text }]}
-                numberOfLines={1}
-                ellipsizeMode="middle"
-                maxFontSizeMultiplier={2}
-              >
-                {currentCharge.txHash}
-              </Text>
-            </View>
-          ) : null}
-
-          <View style={styles.detailRow}>
-            <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-              Fecha
-            </Text>
-            <Text style={[styles.detailVal, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              {currentCharge.confirmedAt || currentCharge.createdAt}
-            </Text>
-          </View>
-
-          <BigButton
-            label="Exportar recibo"
-            onPress={() => handleShareReceipt(currentCharge)}
-            env={env}
-            variant="primary"
-          />
-          <BigButton
-            label="Nuevo cobro"
-            onPress={resetCharge}
-            env={env}
-            variant="secondary"
-          />
-        </View>
+        />
       </ScreenShell>
     );
   }
@@ -199,69 +133,19 @@ export default function ChargeScreen() {
       currentCharge.amountCents - currentCharge.receivedAmountCents,
     );
     return (
-      <ScreenShell
-        title="Pago incompleto"
-        subtitle="Esta venta NO está confirmada."
-        env={env}
-      >
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: palette.dangerBg, borderColor: palette.danger },
-          ]}
-          accessible
-          accessibilityRole="alert"
+      <ScreenShell title="Verificar pago" onBack={resetCharge} env={env}>
+        <StateView
+          icon="CircleAlert"
+          title="Falta una parte"
+          message={`Recibiste ${formatPesos(currentCharge.receivedAmountCents)} de ${formatPesos(currentCharge.amountCents)}.|Faltan ${formatPesos(missingCents)}.`}
+          primaryLabel="Ver movimientos"
+          onPrimary={() => router.replace('/(app)/history')}
+          secondaryLabel="Volver a consultar"
+          onSecondary={() => polled.refetch()}
+          secondaryVariant="secondary"
+          env={env}
           testID="charge-underpaid-warning"
-        >
-          <PracticeBanner env={env} />
-          <Text
-            style={[styles.warningTitle, { color: palette.danger }]}
-            maxFontSizeMultiplier={2}
-          >
-            Importe menor al esperado
-          </Text>
-          <View style={styles.detailRow}>
-            <Text style={[styles.detailKey, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              Esperado
-            </Text>
-            <Text style={[styles.detailVal, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              {formatPesos(currentCharge.amountCents)}
-            </Text>
-          </View>
-          <View style={styles.detailRow}>
-            <Text style={[styles.detailKey, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              Recibido
-            </Text>
-            <Text style={[styles.detailVal, { color: palette.danger }]} maxFontSizeMultiplier={2}>
-              {formatPesos(currentCharge.receivedAmountCents)}
-            </Text>
-          </View>
-          <View style={styles.detailRow}>
-            <Text style={[styles.detailKey, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              Faltante
-            </Text>
-            <Text style={[styles.detailVal, { color: palette.danger }]} maxFontSizeMultiplier={2}>
-              {formatPesos(missingCents)}
-            </Text>
-          </View>
-
-          <Text style={[styles.helperText, { color: palette.text }]} maxFontSizeMultiplier={2}>
-            No entregues el producto hasta completar el valor total.
-          </Text>
-
-          <BigButton
-            label="Volver a verificar estado"
-            onPress={() => polled.refetch()}
-            env={env}
-            variant="danger"
-          />
-          <BigButton
-            label="Cancelar y crear otro cobro"
-            onPress={resetCharge}
-            env={env}
-            variant="secondary"
-          />
-        </View>
+        />
       </ScreenShell>
     );
   }
@@ -275,172 +159,110 @@ export default function ChargeScreen() {
     }&memo=${encodeURIComponent(currentCharge.memo || currentCharge.reference)}`;
 
     return (
-      <ScreenShell
-        title="Esperando pago"
-        subtitle="Muestra este código QR. Verificamos cada 2 segundos en Testnet."
-        env={env}
-      >
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: palette.surface, borderColor: palette.border },
-          ]}
-        >
-          <View style={styles.qrCenter}>
+      <ScreenShell title="Cobrar" onBack={resetCharge} env={env}>
+        <View style={styles.qrStep}>
+          <AmountText
+            amountCents={currentCharge.amountCents}
+            env={env}
+            size={48}
+            style={styles.centerText}
+          />
+
+          <View style={styles.qrWrap}>
             <QrCodeSvg
               value={qrPayload}
-              size={220}
-              fgColor={palette.text}
-              bgColor="#FFFFFF"
+              env={env}
+              size={236}
               accessibilityLabel={`Código QR para cobrar ${formatPesos(currentCharge.amountCents)}`}
             />
           </View>
 
-          <AmountText
-            amountCents={currentCharge.amountCents}
-            env={env}
-            style={{ textAlign: 'center' }}
-          />
-
-          <View style={styles.detailRow}>
-            <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-              Estado
-            </Text>
-            <Text style={[styles.detailVal, { color: palette.primary }]} maxFontSizeMultiplier={2}>
-              Pendiente (no confirmado)
+          <View style={styles.waitingRow}>
+            <LucideIcon name="Clock" size={22} color={palette.accent} />
+            <Text
+              style={[styles.waitingText, { color: palette.ink }]}
+              maxFontSizeMultiplier={2}
+            >
+              Esperando el pago
             </Text>
           </View>
 
-          <View style={styles.detailRow}>
-            <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-              Referencia
-            </Text>
-            <Text style={[styles.detailVal, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              {currentCharge.reference}
-            </Text>
-          </View>
+          <Text
+            style={[styles.refCaption, { color: palette.ink }]}
+            maxFontSizeMultiplier={2}
+          >
+            Ref: {currentCharge.reference}
+          </Text>
 
-          <View style={styles.detailRow}>
-            <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-              Activo
-            </Text>
-            <Text style={[styles.detailVal, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              {currentCharge.assetCode} (Testnet)
-            </Text>
+          <View style={styles.fullWidth}>
+            <BigButton
+              label="Compartir enlace"
+              icon="Share2"
+              onPress={() => handleShareLink(currentCharge)}
+              env={env}
+              variant="secondary"
+            />
           </View>
-
-          <BigButton
-            label="Cancelar cobro"
-            onPress={resetCharge}
-            env={env}
-            variant="secondary"
-          />
         </View>
       </ScreenShell>
     );
   }
 
-  // Step 1: Charge Form
+  // Step 1: Amount Keypad Form
   return (
-    <ScreenShell
-      title="Cobrar una venta"
-      subtitle="Ingresa el valor en pesos ficticios (AMAP) para generar un QR único."
-      env={env}
-    >
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: palette.surface, borderColor: palette.border },
-        ]}
-      >
-        <GuideTarget targetId="charge_amount_input">
-          <View style={styles.fieldGroup}>
-            <Text style={[styles.label, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              Monto en pesos
-            </Text>
-            <Controller
-              control={control}
-              name="amount"
-              render={({ field: { onChange, onBlur, value } }) => (
-                <TextInput
-                  style={[
-                    styles.input,
-                    {
-                      color: palette.text,
-                      borderColor: errors.amount ? palette.danger : palette.border,
-                      backgroundColor: palette.bg,
-                    },
-                  ]}
-                  keyboardType="numeric"
-                  placeholder="Ej: 15000"
-                  placeholderTextColor={palette.textMuted}
-                  value={value}
-                  onBlur={onBlur}
-                  onChangeText={onChange}
-                  accessibilityLabel="Monto en pesos"
-                  testID="charge-amount-input"
-                />
-              )}
-            />
-            {errors.amount ? (
-              <Text style={[styles.errorText, { color: palette.danger }]} maxFontSizeMultiplier={2}>
-                {errors.amount.message}
-              </Text>
-            ) : null}
+    <ScreenShell title="Cobrar" onBack={() => router.back()} env={env}>
+      <View style={styles.amountStep}>
+        <Text
+          style={[styles.prompt, { color: palette.ink }]}
+          maxFontSizeMultiplier={2}
+        >
+          ¿Cuánto vas a cobrar?
+        </Text>
 
-            <BigButton
-              label="Usar ejemplo $15.000"
-              onPress={() => setValue('amount', '15000', { shouldValidate: true })}
-              env={env}
-              variant="secondary"
-            />
-          </View>
+        <GuideTarget targetId="charge_amount_input">
+          <AmountText
+            amountCents={amountCents}
+            env={env}
+            size={52}
+            style={styles.centerText}
+            testID="charge-amount-input"
+          />
         </GuideTarget>
 
         <GuideTarget targetId="charge_note_input">
-          <View style={styles.fieldGroup}>
-            <Text style={[styles.label, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              Nota o referencia (opcional)
-            </Text>
-            <Controller
-              control={control}
-              name="note"
-              render={({ field: { onChange, onBlur, value } }) => (
-                <TextInput
-                  style={[
-                    styles.input,
-                    {
-                      color: palette.text,
-                      borderColor: errors.note ? palette.danger : palette.border,
-                      backgroundColor: palette.bg,
-                    },
-                  ]}
-                  placeholder="Ej: Almuerzo del día"
-                  placeholderTextColor={palette.textMuted}
-                  value={value}
-                  onBlur={onBlur}
-                  onChangeText={onChange}
-                  maxLength={28}
-                  accessibilityLabel="Nota o referencia opcional"
-                  testID="charge-note-input"
-                />
-              )}
-            />
-          </View>
+          <TextInput
+            style={[
+              styles.noteInput,
+              { backgroundColor: palette.light, color: palette.ink },
+            ]}
+            placeholder="Nota opcional (ej. Venta)"
+            placeholderTextColor={palette.ink}
+            value={note}
+            onChangeText={(t) => setNote(t.slice(0, 28))}
+            maxLength={28}
+            accessibilityLabel="Nota opcional"
+            testID="charge-note-input"
+          />
         </GuideTarget>
 
         {createCharge.isError ? (
-          <Text style={[styles.errorText, { color: palette.danger }]} maxFontSizeMultiplier={2}>
+          <Text
+            style={[styles.errorText, { color: palette.accent }]}
+            maxFontSizeMultiplier={2}
+          >
             {createCharge.error.message}
           </Text>
         ) : null}
 
         <GuideTarget targetId="charge_generate_btn">
-          <BigButton
-            label="Generar QR de cobro"
-            onPress={handleSubmit(onSubmit)}
+          <AmountKeypad
             env={env}
-            loading={createCharge.isPending}
+            onDigit={handleDigit}
+            onBackspace={handleBackspace}
+            ctaLabel="Revisar"
+            onSubmit={handleCreateCharge}
+            ctaDisabled={amountPesos < 100}
+            ctaLoading={createCharge.isPending}
             testID="charge-generate-btn"
           />
         </GuideTarget>
@@ -450,60 +272,57 @@ export default function ChargeScreen() {
 }
 
 const styles = StyleSheet.create({
-  card: {
-    borderWidth: 1.5,
-    borderRadius: LAYOUT.cardRadius,
-    padding: 20,
-    gap: 16,
+  amountStep: {
+    gap: 14,
   },
-  fieldGroup: {
-    gap: 10,
+  prompt: {
+    fontFamily: FONTS.sans,
+    fontSize: 19,
+    textAlign: 'center',
   },
-  label: {
-    fontSize: TYPOGRAPHY.label,
-    fontWeight: '700',
+  centerText: {
+    textAlign: 'center',
   },
-  input: {
-    minHeight: LAYOUT.minTouchTarget,
-    borderWidth: 1.5,
+  noteInput: {
+    minHeight: 48,
     borderRadius: 12,
     paddingHorizontal: 14,
-    fontSize: TYPOGRAPHY.bodyLarge,
+    fontFamily: FONTS.sans,
+    fontSize: 16,
+    textAlign: 'center',
   },
   errorText: {
-    fontSize: TYPOGRAPHY.body,
+    fontFamily: FONTS.sans,
+    fontSize: 16,
     fontWeight: '600',
+    textAlign: 'center',
   },
-  qrCenter: {
+  qrStep: {
+    alignItems: 'center',
+    gap: 16,
+  },
+  qrWrap: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 8,
+    marginVertical: 4,
   },
-  detailRow: {
+  waitingRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 12,
+    justifyContent: 'center',
+    gap: 8,
   },
-  detailKey: {
-    fontSize: TYPOGRAPHY.body,
+  waitingText: {
+    fontFamily: FONTS.sans,
+    fontSize: 19,
   },
-  detailVal: {
-    fontSize: TYPOGRAPHY.body,
-    fontWeight: '700',
-    flexShrink: 1,
-    textAlign: 'right',
+  refCaption: {
+    fontFamily: FONTS.sans,
+    fontSize: 14,
+    opacity: 0.72,
   },
-  sectionLabel: {
-    fontSize: TYPOGRAPHY.bodyLarge,
-    fontWeight: '800',
-  },
-  warningTitle: {
-    fontSize: TYPOGRAPHY.heading,
-    fontWeight: '800',
-  },
-  helperText: {
-    fontSize: TYPOGRAPHY.body,
-    lineHeight: 26,
+  fullWidth: {
+    width: '100%',
+    marginTop: 4,
   },
 });

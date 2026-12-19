@@ -1,5 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
+import Svg, { G, Path } from 'react-native-svg';
+import { type EnvMode, getPalette } from '../theme/tokens';
 import type { TargetRect } from './types';
 
 /**
@@ -10,21 +12,42 @@ export const POINTER_DURATION_MS = 450;
 export interface GuideCursorOverlayProps {
   rect: TargetRect | null;
   reduceMotion: boolean;
+  env?: EnvMode;
   accentColor?: string;
 }
 
 /**
+ * Exact rotated arrow pointer SVG from Amapolas-A37/ui.cjs `cursor()`:
+ * `M0 0 L5 36 L14 26 L21 39 L29 35 L21 23 L35 22 Z`, fill `accent`, white stroke `2.5`.
+ */
+const PointerArrowSvg: React.FC<{ color: string }> = ({ color }) => (
+  <Svg width={44} height={48} viewBox="-6 -6 48 52" accessible={false}>
+    <G rotation={-13} origin="0, 0">
+      <Path
+        d="M0 0 L5 36 L14 26 L21 39 L29 35 L21 23 L35 22 Z"
+        fill={color}
+        stroke="#ffffff"
+        strokeWidth={2.5}
+        strokeLinejoin="round"
+      />
+    </G>
+  </Svg>
+);
+
+/**
  * Fullscreen visual pointer overlay.
  * - Strictly `pointerEvents="none"` so it NEVER captures user touches.
- * - Highlights and underlines the target rect for 450 ms.
- * - When `reduceMotion` is true, renders a crisp static outline without animation.
+ * - Highlights & underlines the target rect with `accent` 3px stroke + rotated arrow pointer.
+ * - When `reduceMotion` is true, renders crisply without animation.
  */
 export const GuideCursorOverlay: React.FC<GuideCursorOverlayProps> = ({
   rect,
   reduceMotion,
-  accentColor = '#DC2626',
+  env = 'practica',
+  accentColor,
 }) => {
   const pulseAnim = useRef(new Animated.Value(0)).current;
+  const resolvedAccent = accentColor ?? getPalette(env).accent;
 
   useEffect(() => {
     if (!rect || reduceMotion) {
@@ -40,7 +63,7 @@ export const GuideCursorOverlay: React.FC<GuideCursorOverlayProps> = ({
         useNativeDriver: true,
       }),
       Animated.timing(pulseAnim, {
-        toValue: 0.85,
+        toValue: 0.9,
         duration: POINTER_DURATION_MS - 180,
         useNativeDriver: true,
       }),
@@ -56,20 +79,25 @@ export const GuideCursorOverlay: React.FC<GuideCursorOverlayProps> = ({
     return null;
   }
 
-  const padding = 6;
+  const padding = 5;
   const boxStyle = {
     left: Math.max(0, rect.x - padding),
     top: Math.max(0, rect.y - padding),
     width: rect.width + padding * 2,
     height: rect.height + padding * 2,
-    borderColor: accentColor,
+    borderColor: resolvedAccent,
   };
 
   const underlineStyle = {
     left: Math.max(0, rect.x),
-    top: rect.y + rect.height + 4,
+    top: rect.y + rect.height + 3,
     width: rect.width,
-    backgroundColor: accentColor,
+    backgroundColor: resolvedAccent,
+  };
+
+  const cursorStyle = {
+    left: Math.max(0, rect.x + rect.width - 18),
+    top: Math.max(0, rect.y + rect.height - 14),
   };
 
   if (reduceMotion) {
@@ -81,6 +109,9 @@ export const GuideCursorOverlay: React.FC<GuideCursorOverlayProps> = ({
       >
         <View style={[styles.highlightBox, boxStyle]} pointerEvents="none" />
         <View style={[styles.underline, underlineStyle]} pointerEvents="none" />
+        <View style={[styles.cursorWrap, cursorStyle]} pointerEvents="none">
+          <PointerArrowSvg color={resolvedAccent} />
+        </View>
       </View>
     );
   }
@@ -113,6 +144,26 @@ export const GuideCursorOverlay: React.FC<GuideCursorOverlayProps> = ({
         pointerEvents="none"
         style={[styles.underline, underlineStyle, { opacity: pulseAnim }]}
       />
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.cursorWrap,
+          cursorStyle,
+          {
+            opacity: pulseAnim,
+            transform: [
+              {
+                translateY: pulseAnim.interpolate({
+                  inputRange: [0.2, 1],
+                  outputRange: [8, 0],
+                }),
+              },
+            ],
+          },
+        ]}
+      >
+        <PointerArrowSvg color={resolvedAccent} />
+      </Animated.View>
     </View>
   );
 };
@@ -121,12 +172,15 @@ const styles = StyleSheet.create({
   highlightBox: {
     position: 'absolute',
     borderWidth: 3,
-    borderRadius: 12,
-    backgroundColor: 'rgba(220, 38, 38, 0.08)',
+    borderRadius: 18,
+    backgroundColor: 'transparent',
   },
   underline: {
     position: 'absolute',
-    height: 4,
-    borderRadius: 2,
+    height: 3,
+    borderRadius: 1.5,
+  },
+  cursorWrap: {
+    position: 'absolute',
   },
 });

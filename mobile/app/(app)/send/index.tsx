@@ -1,82 +1,86 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { Controller, useForm } from 'react-hook-form';
-import { z } from 'zod';
+import { useRouter } from 'expo-router';
 import { TransferBuildResponse, TransferSubmitResponse } from '@/api/types';
 import { useSession } from '@/auth/SessionContext';
 import { useTurnkeyBridge } from '@/auth/TurnkeyBridge';
+import { AmountKeypad } from '@/components/AmountKeypad';
 import { AmountText } from '@/components/AmountText';
 import { BigButton } from '@/components/BigButton';
-import { PracticeBanner } from '@/components/PracticeBanner';
+import { ListRow } from '@/components/ListRow';
+import { LucideIcon } from '@/components/LucideIcon';
 import { ScreenShell } from '@/components/ScreenShell';
+import { StateView } from '@/components/StateView';
+import { SummaryCard } from '@/components/SummaryCard';
 import { GuideTarget, useFlowerGuide } from '@/guide';
 import {
+  useAccountSummary,
   useBuildTransfer,
   useRecoverTransfer,
   useSubmitTransfer,
 } from '@/hooks/useAmapolasApi';
 import { verifyTransferXdr, XdrVerificationResult } from '@/stellar/xdrVerifier';
-import { getPalette, LAYOUT, TYPOGRAPHY } from '@/theme/tokens';
+import { FONTS, getPalette } from '@/theme/tokens';
 import { formatPesos, formatReceiptExport } from '@/utils/format';
 
-interface DemoContact {
+interface Contact {
   id: string;
   name: string;
+  shortCode: string;
   address: string;
 }
 
-const DEMO_CONTACTS: DemoContact[] = [
+const CONTACTS: Contact[] = [
   {
     id: 'c1',
-    name: 'María Gómez',
+    name: 'Ana Ruiz',
+    shortCode: 'AR-27',
     address: 'GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI',
   },
   {
     id: 'c2',
-    name: 'María Rojas',
+    name: 'Marta Gil',
+    shortCode: 'MG-15',
     address: 'GCZJM35NKGVK47BB4SPBDV25477PZYIYPVVG453LPYFNXLS3FGHDXOCM',
   },
   {
     id: 'c3',
-    name: 'Proveedor Café',
+    name: 'Ana Gil',
+    shortCode: 'AG-82',
     address: 'GBA6NRWP7CWFX7KAF3YCP33OSGNKINXHTE6LMMKEV2VLYKIQKQOWKJHN',
   },
 ];
-
-const sendSchema = z.object({
-  recipientName: z.string().trim().min(1, 'Selecciona o escribe un destinatario.'),
-  destination: z
-    .string()
-    .trim()
-    .regex(/^G[A-Z2-7]{55}$/, 'Ingresa una dirección Stellar válida (empieza por G).'),
-  amount: z
-    .string()
-    .trim()
-    .refine((v) => /^\d+$/.test(v) && Number(v) >= 100, {
-      message: 'Ingresa un monto válido en pesos (mínimo $100).',
-    }),
-  memo: z.string().max(28, 'Máximo 28 caracteres').optional(),
-});
-
-type SendFormValues = z.infer<typeof sendSchema>;
 
 function makeIdempotencyKey(): string {
   return `tx_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
+type SendStep = 'recipient' | 'amount' | 'insufficient' | 'review' | 'offline' | 'receipt';
+
 export default function SendScreen() {
+  const router = useRouter();
   const { env, session } = useSession();
   const { signXdrWithWallet } = useTurnkeyBridge();
   const palette = getPalette(env);
   const { registerScreen, registerFieldHandler } = useFlowerGuide();
 
-  const [step, setStep] = useState<'form' | 'review' | 'receipt'>('form');
+  const summary = useAccountSummary();
+  const availableCents = summary.data?.availableBalanceCents ?? 0;
+
+  const [step, setStep] = useState<SendStep>('recipient');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showManual, setShowManual] = useState(false);
+  const [manualAddress, setManualAddress] = useState('');
+  const [manualName, setManualName] = useState('');
+
+  const [recipient, setRecipient] = useState<Contact | null>(null);
+  const [rawPesos, setRawPesos] = useState('15000');
+  const [memo, setMemo] = useState('');
+
   const [idempotencyKey, setIdempotencyKey] = useState<string>(makeIdempotencyKey);
   const [builtTx, setBuiltTx] = useState<TransferBuildResponse | null>(null);
   const [verification, setVerification] = useState<XdrVerificationResult | null>(null);
   const [submitted, setSubmitted] = useState<TransferSubmitResponse | null>(null);
-  const [networkInterrupted, setNetworkInterrupted] = useState(false);
   const [signError, setSignError] = useState<string | null>(null);
   const [signing, setSigning] = useState(false);
 
@@ -84,21 +88,18 @@ export default function SendScreen() {
   const submitTransfer = useSubmitTransfer();
   const recoverTransfer = useRecoverTransfer();
 
-  const {
-    control,
-    handleSubmit,
-    getValues,
-    setValue,
-    formState: { errors },
-  } = useForm<SendFormValues>({
-    resolver: zodResolver(sendSchema),
-    defaultValues: {
-      recipientName: '',
-      destination: '',
-      amount: '',
-      memo: '',
-    },
-  });
+  const amountPesos = Number(rawPesos) || 0;
+  const amountCents = amountPesos * 100;
+
+  const filteredContacts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return CONTACTS;
+    return CONTACTS.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        c.shortCode.toLowerCase().includes(q),
+    );
+  }, [searchQuery]);
 
   useEffect(() => {
     // NEVER register confirm or sign buttons as guide targets
@@ -116,58 +117,84 @@ export default function SendScreen() {
 
   useEffect(() => {
     const unsubName = registerFieldHandler('recipientName', {
-      getValue: () => getValues('recipientName'),
+      getValue: () => recipient?.name ?? searchQuery,
       setValue: (v) => {
-        setValue('recipientName', v, { shouldValidate: true });
-        const exact = DEMO_CONTACTS.find(
+        setSearchQuery(v);
+        const exact = CONTACTS.find(
           (c) => c.name.toLowerCase() === v.trim().toLowerCase(),
         );
         if (exact) {
-          setValue('destination', exact.address, { shouldValidate: true });
+          setRecipient(exact);
+          setStep('amount');
         }
       },
     });
     const unsubAmount = registerFieldHandler('amount', {
-      getValue: () => getValues('amount'),
-      setValue: (v) =>
-        setValue('amount', v.replace(/[^\d]/g, ''), { shouldValidate: true }),
+      getValue: () => rawPesos,
+      setValue: (v) => setRawPesos(v.replace(/[^\d]/g, '').slice(0, 8)),
     });
     const unsubMemo = registerFieldHandler('memo', {
-      getValue: () => getValues('memo') ?? '',
-      setValue: (v) => setValue('memo', v.slice(0, 28), { shouldValidate: true }),
+      getValue: () => memo,
+      setValue: (v) => setMemo(v.slice(0, 28)),
     });
     return () => {
       unsubName();
       unsubAmount();
       unsubMemo();
     };
-  }, [registerFieldHandler, getValues, setValue]);
+  }, [registerFieldHandler, recipient, searchQuery, rawPesos, memo]);
 
-  const invalidateReviewAndEdit = () => {
-    setBuiltTx(null);
-    setVerification(null);
-    setNetworkInterrupted(false);
-    setSignError(null);
-    setIdempotencyKey(makeIdempotencyKey());
-    setStep('form');
+  const handleDigit = (digit: string) => {
+    setRawPesos((prev) => {
+      const next = prev === '0' ? digit : `${prev}${digit}`;
+      return next.slice(0, 8);
+    });
   };
 
-  const onBuildReview = async (values: SendFormValues) => {
+  const handleBackspace = () => {
+    setRawPesos((prev) => (prev.length <= 1 ? '' : prev.slice(0, -1)));
+  };
+
+  const invalidateReview = () => {
+    setBuiltTx(null);
+    setVerification(null);
     setSignError(null);
-    setNetworkInterrupted(false);
-    const amountCents = Number(values.amount) * 100;
-    const memoText = values.memo?.trim() || 'Pago Amapolas';
+    setIdempotencyKey(makeIdempotencyKey());
+    setStep('amount');
+  };
+
+  const handleSelectManual = () => {
+    const addr = manualAddress.trim().toUpperCase();
+    if (!/^G[A-Z2-7]{55}$/.test(addr)) return;
+    setRecipient({
+      id: 'manual',
+      name: manualName.trim() || 'Cuenta Stellar',
+      shortCode: `${addr.slice(0, 4)}…${addr.slice(-4)}`,
+      address: addr,
+    });
+    setStep('amount');
+  };
+
+  const handleBuildReview = async () => {
+    if (!recipient || amountPesos < 100) return;
+    if (availableCents > 0 && amountCents > availableCents) {
+      setStep('insufficient');
+      return;
+    }
+
+    setSignError(null);
+    const memoText = memo.trim() || 'Pago Amapolas';
 
     const res = await buildTransfer.mutateAsync({
-      destination: values.destination.trim(),
-      recipientName: values.recipientName.trim() || undefined,
+      destination: recipient.address,
+      recipientName: recipient.name,
       amountCents,
       memo: memoText,
       idempotencyKey,
     });
 
     const check = verifyTransferXdr(res.xdr, {
-      destination: values.destination.trim(),
+      destination: recipient.address,
       network: 'TESTNET',
       memo: memoText,
       assetCode: res.assetCode,
@@ -182,12 +209,11 @@ export default function SendScreen() {
     setStep('review');
   };
 
-  // Strictly user-only confirmation & device/Turnkey signing
+  // Strictly user-only confirmation & Turnkey/device signing
   const handleConfirmAndSign = async () => {
     if (!builtTx || !verification?.isValid || !session) return;
     setSigning(true);
     setSignError(null);
-    setNetworkInterrupted(false);
 
     try {
       const signedXdr = await signXdrWithWallet(builtTx.xdr, session);
@@ -199,18 +225,13 @@ export default function SendScreen() {
         setSubmitted(res);
         setStep('receipt');
       } else {
-        setNetworkInterrupted(true);
-        setSignError(
-          `Estado actual: ${res.status}. Usa "Recuperar intento" para comprobar sin duplicar.`,
-        );
+        setStep('offline');
       }
     } catch (err) {
-      setNetworkInterrupted(true);
       setSignError(
-        err instanceof Error
-          ? err.message
-          : 'Red interrumpida al enviar. No reenvíes: recupera el mismo intento.',
+        err instanceof Error ? err.message : 'No pudimos verificar el envío.',
       );
+      setStep('offline');
     } finally {
       setSigning(false);
     }
@@ -222,11 +243,10 @@ export default function SendScreen() {
       const res = await recoverTransfer.mutateAsync({ idempotencyKey });
       if (res.status === 'CONFIRMED') {
         setSubmitted(res);
-        setNetworkInterrupted(false);
         setStep('receipt');
       } else {
         setSignError(
-          `Intento ${idempotencyKey} aún en estado ${res.status}. No se creó ningún duplicado.`,
+          `Estado actual: ${res.status}. Puedes volver a consultar sin repetir la operación.`,
         );
       }
     } catch (err) {
@@ -237,473 +257,410 @@ export default function SendScreen() {
   };
 
   const handleShareReceipt = async () => {
-    if (!builtTx || !submitted) return;
+    if (!builtTx || !submitted || !recipient) return;
     const text = formatReceiptExport({
       env,
       title: 'Recibo de envío confirmado',
       amountCents: builtTx.amountCents,
       reference: builtTx.memo,
-      counterparty: getValues('recipientName') || builtTx.destination,
+      counterparty: recipient.name,
       timestampIso: new Date().toISOString(),
       txHash: submitted.txHash || undefined,
     });
     await Share.share({ message: text });
   };
 
-  // Step 3: Confirmed Receipt
-  if (step === 'receipt' && builtTx && submitted) {
+  // Step 5: CONFIRMED
+  if (step === 'receipt' && builtTx && submitted && recipient) {
     return (
-      <ScreenShell
-        title="Envío confirmado"
-        subtitle="Tu transferencia en Stellar Testnet se completó."
-        env={env}
-      >
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: palette.surface, borderColor: palette.primary },
-          ]}
+      <ScreenShell hideHeader env={env}>
+        <StateView
+          icon="Check"
+          title="Envío completado"
+          amount={formatPesos(builtTx.amountCents)}
+          message={`Para ${recipient.name}`}
+          primaryLabel="Listo"
+          onPrimary={() => router.replace('/(app)')}
+          secondaryLabel="Compartir recibo"
+          onSecondary={handleShareReceipt}
+          secondaryVariant="secondary"
+          env={env}
           testID="send-confirmed-receipt"
-        >
-          <PracticeBanner env={env} />
-          <AmountText amountCents={builtTx.amountCents} env={env} size="large" />
-
-          <View style={styles.detailRow}>
-            <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-              Destinatario
-            </Text>
-            <Text style={[styles.detailVal, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              {getValues('recipientName')}
-            </Text>
-          </View>
-
-          <View style={styles.detailRow}>
-            <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-              Memo
-            </Text>
-            <Text style={[styles.detailVal, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              {builtTx.memo}
-            </Text>
-          </View>
-
-          {submitted.txHash ? (
-            <View style={styles.detailRow}>
-              <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-                Hash
-              </Text>
-              <Text
-                style={[styles.detailVal, { color: palette.text }]}
-                numberOfLines={1}
-                ellipsizeMode="middle"
-                maxFontSizeMultiplier={2}
-              >
-                {submitted.txHash}
-              </Text>
-            </View>
-          ) : null}
-
-          <BigButton
-            label="Exportar recibo"
-            onPress={handleShareReceipt}
-            env={env}
-            variant="primary"
-          />
-          <BigButton
-            label="Hacer otro envío"
-            onPress={() => {
-              setSubmitted(null);
-              invalidateReviewAndEdit();
-            }}
-            env={env}
-            variant="secondary"
-          />
-        </View>
+        />
       </ScreenShell>
     );
   }
 
-  // Step 2: Independent XDR Review
-  if (step === 'review' && builtTx && verification) {
-    const isBlocked = !verification.isValid;
+  // Step 4: Offline / Timeout pending recovery
+  if (step === 'offline') {
     return (
       <ScreenShell
-        title="Revisar antes de firmar"
-        subtitle="Verificamos cada campo del XDR directamente en tu teléfono."
+        title="Estado del envío"
+        onBack={() => router.replace('/(app)')}
         env={env}
       >
-        <View
-          style={[
-            styles.card,
-            {
-              backgroundColor: isBlocked ? palette.dangerBg : palette.surface,
-              borderColor: isBlocked ? palette.danger : palette.primary,
-            },
-          ]}
+        <StateView
+          icon="Clock"
+          title="Verificando el envío"
+          message={
+            signError || 'No pudimos verificar el envío.|No lo repitas.'
+          }
+          primaryLabel="Consultar estado"
+          onPrimary={handleRecoverAttempt}
+          secondaryLabel="Volver al inicio"
+          onSecondary={() => router.replace('/(app)')}
+          env={env}
+          testID="send-recover-btn"
+        />
+      </ScreenShell>
+    );
+  }
+
+  // Step 2b: Insufficient balance
+  if (step === 'insufficient') {
+    return (
+      <ScreenShell
+        title="Enviar"
+        onBack={() => setStep('amount')}
+        env={env}
+      >
+        <StateView
+          icon="CircleAlert"
+          title="Saldo insuficiente"
+          message={`Tienes ${formatPesos(availableCents)} disponibles.|Elige un valor menor.`}
+          primaryLabel="Corregir valor"
+          onPrimary={() => setStep('amount')}
+          env={env}
+        />
+      </ScreenShell>
+    );
+  }
+
+  // Step 3: Independent XDR Review
+  if (step === 'review' && builtTx && verification && recipient) {
+    const isBlocked = !verification.isValid;
+    const afterCents = Math.max(0, availableCents - builtTx.amountCents);
+
+    if (isBlocked) {
+      return (
+        <ScreenShell
+          title="Revisa el envío"
+          onBack={invalidateReview}
+          env={env}
         >
-          <PracticeBanner env={env} />
+          <StateView
+            icon="CircleAlert"
+            title="Discrepancia en el XDR"
+            message={`Bloqueamos la firma porque los datos del servidor no coinciden.|${verification.mismatches
+              .map((m) => `${m.field}: esperado ${m.expected}`)
+              .join(' | ')}`}
+            primaryLabel="Corregir"
+            onPrimary={invalidateReview}
+            env={env}
+          />
+        </ScreenShell>
+      );
+    }
 
-          {isBlocked ? (
-            <View accessible accessibilityRole="alert" style={styles.fieldGroup}>
-              <Text
-                style={[styles.warningTitle, { color: palette.danger }]}
-                maxFontSizeMultiplier={2}
-              >
-                Discrepancia detectada en el XDR
-              </Text>
-              <Text style={[styles.detailKey, { color: palette.text }]} maxFontSizeMultiplier={2}>
-                Bloqueamos la firma porque los datos del servidor no coinciden
-                con tu intención revisada:
-              </Text>
-              {verification.mismatches.map((m, idx) => (
-                <Text
-                  key={`${m.field}-${idx}`}
-                  style={[styles.errorText, { color: palette.danger }]}
-                  maxFontSizeMultiplier={2}
-                >
-                  • {m.field}: esperado {m.expected}, recibido {m.actual}
-                </Text>
-              ))}
-            </View>
-          ) : (
-            <>
-              <AmountText amountCents={builtTx.amountCents} env={env} size="large" />
+    return (
+      <ScreenShell
+        title="Revisa el envío"
+        onBack={invalidateReview}
+        env={env}
+      >
+        <View style={styles.reviewWrap}>
+          <Text
+            style={[styles.whoText, { color: palette.ink }]}
+            maxFontSizeMultiplier={2}
+          >
+            {recipient.name} · {recipient.shortCode}
+          </Text>
 
-              {[
-                { k: 'Destino', v: builtTx.destination },
-                { k: 'Red', v: 'Stellar Testnet' },
-                { k: 'Memo', v: builtTx.memo },
-                { k: 'Activo', v: builtTx.assetCode },
-                { k: 'Emisor', v: builtTx.assetIssuer },
-                { k: 'Monto', v: formatPesos(builtTx.amountCents) },
-                { k: 'Costo (fee)', v: `${builtTx.feeStroops} stroops` },
-                { k: 'Secuencia', v: builtTx.sequence },
-              ].map((row) => (
-                <View key={row.k} style={styles.detailRow}>
-                  <Text
-                    style={[styles.detailKey, { color: palette.textMuted }]}
-                    maxFontSizeMultiplier={2}
-                  >
-                    {row.k}
-                  </Text>
-                  <Text
-                    style={[styles.detailVal, { color: palette.text }]}
-                    numberOfLines={1}
-                    ellipsizeMode="middle"
-                    maxFontSizeMultiplier={2}
-                  >
-                    {row.v}
-                  </Text>
-                </View>
-              ))}
-            </>
-          )}
+          <AmountText
+            amountCents={builtTx.amountCents}
+            env={env}
+            size={52}
+            style={styles.centerText}
+          />
+
+          <SummaryCard
+            env={env}
+            rows={[
+              ['Costo', '$0'],
+              ['Te quedarían', formatPesos(afterCents)],
+              ['Red', 'Stellar Testnet'],
+              ['Activo', builtTx.assetCode],
+            ]}
+          />
 
           {signError ? (
-            <Text style={[styles.errorText, { color: palette.danger }]} maxFontSizeMultiplier={2}>
+            <Text
+              style={[styles.errorText, { color: palette.accent }]}
+              maxFontSizeMultiplier={2}
+            >
               {signError}
             </Text>
           ) : null}
 
-          {networkInterrupted ? (
-            <BigButton
-              label="Red interrumpida — Recuperar intento"
-              onPress={handleRecoverAttempt}
-              env={env}
-              variant="danger"
-              loading={recoverTransfer.isPending}
-              testID="send-recover-btn"
-            />
-          ) : null}
-
           {/* Strictly user-only button: NEVER wrapped in GuideTarget */}
-          {!isBlocked ? (
-            <BigButton
-              label="Confirmar envío"
-              onPress={handleConfirmAndSign}
-              env={env}
-              variant="primary"
-              loading={signing || submitTransfer.isPending}
-              testID="send-confirm-user-only-btn"
-            />
-          ) : null}
-
           <BigButton
-            label="Editar datos (invalida revisión)"
-            onPress={invalidateReviewAndEdit}
+            label={`Enviar ${formatPesos(builtTx.amountCents)}`}
+            onPress={handleConfirmAndSign}
             env={env}
-            variant="secondary"
+            variant="primary"
+            loading={signing || submitTransfer.isPending}
+            testID="send-confirm-user-only-btn"
           />
+
+          <View style={styles.ghostRow}>
+            <View style={styles.halfCol}>
+              <BigButton
+                label="Corregir"
+                onPress={invalidateReview}
+                env={env}
+                variant="ghost"
+              />
+            </View>
+            <View style={styles.halfCol}>
+              <BigButton
+                label="Cancelar"
+                onPress={() => router.replace('/(app)')}
+                env={env}
+                variant="ghost"
+              />
+            </View>
+          </View>
         </View>
       </ScreenShell>
     );
   }
 
-  // Step 1: Recipient & Amount Form
-  return (
-    <ScreenShell
-      title="Enviar plata"
-      subtitle="Elige un contacto o pega una dirección Stellar Testnet (G...)."
-      env={env}
-    >
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: palette.surface, borderColor: palette.border },
-        ]}
+  // Step 2: Amount Keypad for selected recipient
+  if (step === 'amount' && recipient) {
+    return (
+      <ScreenShell
+        title={`Enviar a ${recipient.name}`}
+        onBack={() => setStep('recipient')}
+        env={env}
       >
-        <GuideTarget targetId="transfer_recipient_list">
-          <View style={styles.fieldGroup}>
-            <Text style={[styles.label, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              Contactos de ejemplo
-            </Text>
-            {DEMO_CONTACTS.map((c) => {
-              const selected = getValues('destination') === c.address;
-              return (
-                <Pressable
-                  key={c.id}
-                  onPress={() => {
-                    setValue('recipientName', c.name, { shouldValidate: true });
-                    setValue('destination', c.address, { shouldValidate: true });
-                  }}
-                  accessibilityRole="button"
-                  style={[
-                    styles.contactRow,
-                    {
-                      backgroundColor: selected
-                        ? palette.surfaceAlt
-                        : palette.bg,
-                      borderColor: selected ? palette.primary : palette.border,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[styles.contactName, { color: palette.text }]}
-                    maxFontSizeMultiplier={2}
-                  >
-                    {c.name}
-                  </Text>
-                  <Text
-                    style={[styles.contactAddr, { color: palette.textMuted }]}
-                    numberOfLines={1}
-                    ellipsizeMode="middle"
-                    maxFontSizeMultiplier={2}
-                  >
-                    {c.address}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </GuideTarget>
-
-        <View style={styles.fieldGroup}>
-          <Text style={[styles.label, { color: palette.text }]} maxFontSizeMultiplier={2}>
-            Nombre del destinatario
+        <View style={styles.amountWrap}>
+          <Text
+            style={[styles.subPrompt, { color: palette.ink }]}
+            maxFontSizeMultiplier={2}
+          >
+            {recipient.shortCode}  ·  Disponible {formatPesos(availableCents)}
           </Text>
-          <Controller
-            control={control}
-            name="recipientName"
-            render={({ field: { onChange, onBlur, value } }) => (
-              <TextInput
-                style={[
-                  styles.input,
-                  {
-                    color: palette.text,
-                    borderColor: errors.recipientName ? palette.danger : palette.border,
-                    backgroundColor: palette.bg,
-                  },
-                ]}
-                placeholder="Ej: María Gómez"
-                placeholderTextColor={palette.textMuted}
-                value={value}
-                onBlur={onBlur}
-                onChangeText={onChange}
-              />
-            )}
-          />
-          {errors.recipientName ? (
-            <Text style={[styles.errorText, { color: palette.danger }]} maxFontSizeMultiplier={2}>
-              {errors.recipientName.message}
+
+          <GuideTarget targetId="transfer_amount_input">
+            <AmountText
+              amountCents={amountCents}
+              env={env}
+              size={52}
+              style={styles.centerText}
+            />
+          </GuideTarget>
+
+          <GuideTarget targetId="transfer_memo_input">
+            <TextInput
+              style={[
+                styles.memoInput,
+                { backgroundColor: palette.light, color: palette.ink },
+              ]}
+              placeholder="Nota opcional (ej. Materiales)"
+              placeholderTextColor={palette.ink}
+              value={memo}
+              onChangeText={(t) => setMemo(t.slice(0, 28))}
+              maxLength={28}
+              accessibilityLabel="Nota opcional"
+            />
+          </GuideTarget>
+
+          {buildTransfer.isError ? (
+            <Text
+              style={[styles.errorText, { color: palette.accent }]}
+              maxFontSizeMultiplier={2}
+            >
+              {buildTransfer.error.message}
             </Text>
           ) : null}
-        </View>
 
-        <View style={styles.fieldGroup}>
-          <Text style={[styles.label, { color: palette.text }]} maxFontSizeMultiplier={2}>
-            Dirección Stellar (G...)
-          </Text>
-          <Controller
-            control={control}
-            name="destination"
-            render={({ field: { onChange, onBlur, value } }) => (
-              <TextInput
-                style={[
-                  styles.input,
-                  {
-                    color: palette.text,
-                    borderColor: errors.destination ? palette.danger : palette.border,
-                    backgroundColor: palette.bg,
-                  },
-                ]}
-                placeholder="G..."
-                placeholderTextColor={palette.textMuted}
-                autoCapitalize="characters"
-                value={value}
-                onBlur={onBlur}
-                onChangeText={onChange}
-              />
-            )}
-          />
-          {errors.destination ? (
-            <Text style={[styles.errorText, { color: palette.danger }]} maxFontSizeMultiplier={2}>
-              {errors.destination.message}
-            </Text>
-          ) : null}
-        </View>
-
-        <GuideTarget targetId="transfer_amount_input">
-          <View style={styles.fieldGroup}>
-            <Text style={[styles.label, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              Monto en pesos
-            </Text>
-            <Controller
-              control={control}
-              name="amount"
-              render={({ field: { onChange, onBlur, value } }) => (
-                <TextInput
-                  style={[
-                    styles.input,
-                    {
-                      color: palette.text,
-                      borderColor: errors.amount ? palette.danger : palette.border,
-                      backgroundColor: palette.bg,
-                    },
-                  ]}
-                  keyboardType="numeric"
-                  placeholder="Ej: 15000"
-                  placeholderTextColor={palette.textMuted}
-                  value={value}
-                  onBlur={onBlur}
-                  onChangeText={onChange}
-                />
-              )}
+          <GuideTarget targetId="transfer_review_btn">
+            <AmountKeypad
+              env={env}
+              onDigit={handleDigit}
+              onBackspace={handleBackspace}
+              ctaLabel="Revisar"
+              onSubmit={handleBuildReview}
+              ctaDisabled={amountPesos < 100}
+              ctaLoading={buildTransfer.isPending}
+              testID="send-review-btn"
             />
-            {errors.amount ? (
-              <Text style={[styles.errorText, { color: palette.danger }]} maxFontSizeMultiplier={2}>
-                {errors.amount.message}
-              </Text>
-            ) : null}
-          </View>
-        </GuideTarget>
+          </GuideTarget>
+        </View>
+      </ScreenShell>
+    );
+  }
 
-        <GuideTarget targetId="transfer_memo_input">
-          <View style={styles.fieldGroup}>
-            <Text style={[styles.label, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              Memo (opcional)
-            </Text>
-            <Controller
-              control={control}
-              name="memo"
-              render={({ field: { onChange, onBlur, value } }) => (
-                <TextInput
-                  style={[
-                    styles.input,
-                    {
-                      color: palette.text,
-                      borderColor: errors.memo ? palette.danger : palette.border,
-                      backgroundColor: palette.bg,
-                    },
-                  ]}
-                  placeholder="Ej: Pago insumos"
-                  placeholderTextColor={palette.textMuted}
-                  maxLength={28}
-                  value={value}
-                  onBlur={onBlur}
-                  onChangeText={onChange}
-                />
-              )}
-            />
-          </View>
-        </GuideTarget>
+  // Step 1: Recipient Selection
+  return (
+    <ScreenShell title="Enviar" onBack={() => router.back()} env={env}>
+      <Text
+        style={[styles.questionTitle, { color: palette.ink }]}
+        maxFontSizeMultiplier={2}
+      >
+        ¿A quién?
+      </Text>
 
-        {buildTransfer.isError ? (
-          <Text style={[styles.errorText, { color: palette.danger }]} maxFontSizeMultiplier={2}>
-            {buildTransfer.error.message}
-          </Text>
-        ) : null}
-
-        <GuideTarget targetId="transfer_review_btn">
-          <BigButton
-            label="Revisar envío"
-            onPress={handleSubmit(onBuildReview)}
-            env={env}
-            loading={buildTransfer.isPending}
-            testID="send-review-btn"
-          />
-        </GuideTarget>
+      <View style={[styles.searchBar, { backgroundColor: palette.light }]}>
+        <LucideIcon name="Search" size={22} color={palette.ink} />
+        <TextInput
+          style={[styles.searchInput, { color: palette.ink }]}
+          placeholder="Buscar por nombre"
+          placeholderTextColor={palette.ink}
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          accessibilityLabel="Buscar por nombre"
+        />
       </View>
+
+      <GuideTarget targetId="transfer_recipient_list">
+        <View>
+          {filteredContacts.map((c) => (
+            <ListRow
+              key={c.id}
+              title={c.name}
+              subtitle={c.shortCode}
+              icon="UserRound"
+              env={env}
+              onPress={() => {
+                setRecipient(c);
+                setStep('amount');
+              }}
+            />
+          ))}
+        </View>
+      </GuideTarget>
+
+      <Pressable
+        onPress={() => setShowManual((v) => !v)}
+        accessibilityRole="button"
+        style={styles.manualToggle}
+      >
+        <Text style={[styles.manualToggleText, { color: palette.ink }]}>
+          {showManual ? 'Ocultar dirección manual' : 'Usar dirección Stellar (G...)'}
+        </Text>
+      </Pressable>
+
+      {showManual ? (
+        <View style={[styles.manualBox, { backgroundColor: palette.light }]}>
+          <TextInput
+            style={[styles.manualInput, { color: palette.ink, borderColor: palette.line }]}
+            placeholder="Nombre (opcional)"
+            placeholderTextColor={palette.ink}
+            value={manualName}
+            onChangeText={setManualName}
+          />
+          <TextInput
+            style={[styles.manualInput, { color: palette.ink, borderColor: palette.line }]}
+            placeholder="Dirección G..."
+            placeholderTextColor={palette.ink}
+            autoCapitalize="characters"
+            value={manualAddress}
+            onChangeText={setManualAddress}
+          />
+          <BigButton
+            label="Continuar"
+            onPress={handleSelectManual}
+            env={env}
+            disabled={!/^G[A-Z2-7]{55}$/.test(manualAddress.trim().toUpperCase())}
+          />
+        </View>
+      ) : null}
     </ScreenShell>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    borderWidth: 1.5,
-    borderRadius: LAYOUT.cardRadius,
-    padding: 20,
-    gap: 16,
+  questionTitle: {
+    fontFamily: FONTS.sans,
+    fontSize: 24,
+    textAlign: 'center',
+    marginTop: 4,
   },
-  fieldGroup: {
-    gap: 8,
-  },
-  label: {
-    fontSize: TYPOGRAPHY.label,
-    fontWeight: '700',
-  },
-  input: {
-    minHeight: LAYOUT.minTouchTarget,
-    borderWidth: 1.5,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    fontSize: TYPOGRAPHY.bodyLarge,
-  },
-  contactRow: {
-    minHeight: LAYOUT.minTouchTarget,
-    borderWidth: 1.5,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    justifyContent: 'center',
-    gap: 2,
-  },
-  contactName: {
-    fontSize: TYPOGRAPHY.body,
-    fontWeight: '700',
-  },
-  contactAddr: {
-    fontSize: 15,
-  },
-  detailRow: {
+  searchBar: {
+    minHeight: 56,
+    borderRadius: 13,
+    paddingHorizontal: 16,
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
     gap: 12,
   },
-  detailKey: {
-    fontSize: TYPOGRAPHY.body,
+  searchInput: {
+    flex: 1,
+    fontFamily: FONTS.sans,
+    fontSize: 18,
   },
-  detailVal: {
-    fontSize: TYPOGRAPHY.body,
-    fontWeight: '700',
-    flexShrink: 1,
-    textAlign: 'right',
+  manualToggle: {
+    alignSelf: 'center',
+    paddingVertical: 8,
   },
-  warningTitle: {
-    fontSize: TYPOGRAPHY.heading,
-    fontWeight: '800',
+  manualToggleText: {
+    fontFamily: FONTS.sans,
+    fontSize: 15,
+    opacity: 0.72,
+    textDecorationLine: 'underline',
+  },
+  manualBox: {
+    borderRadius: 16,
+    padding: 16,
+    gap: 12,
+  },
+  manualInput: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    fontFamily: FONTS.sans,
+    fontSize: 16,
+  },
+  amountWrap: {
+    gap: 14,
+  },
+  subPrompt: {
+    fontFamily: FONTS.sans,
+    fontSize: 18,
+    textAlign: 'center',
+  },
+  centerText: {
+    textAlign: 'center',
+  },
+  memoInput: {
+    minHeight: 48,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    fontFamily: FONTS.sans,
+    fontSize: 16,
+    textAlign: 'center',
+  },
+  reviewWrap: {
+    gap: 18,
+  },
+  whoText: {
+    fontFamily: FONTS.sans,
+    fontSize: 22,
+    textAlign: 'center',
+  },
+  ghostRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  halfCol: {
+    flex: 1,
   },
   errorText: {
-    fontSize: TYPOGRAPHY.body,
+    fontFamily: FONTS.sans,
+    fontSize: 16,
     fontWeight: '600',
+    textAlign: 'center',
   },
 });

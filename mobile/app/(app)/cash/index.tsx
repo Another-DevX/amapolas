@@ -1,56 +1,42 @@
 import React, { useEffect, useState } from 'react';
-import { Modal, StyleSheet, Text, TextInput, View } from 'react-native';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { Controller, useForm } from 'react-hook-form';
-import { z } from 'zod';
+import { StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { MockRampOrder } from '@/api/types';
 import { useSession } from '@/auth/SessionContext';
+import { AmountKeypad } from '@/components/AmountKeypad';
 import { AmountText } from '@/components/AmountText';
 import { BigButton } from '@/components/BigButton';
-import { PracticeBanner } from '@/components/PracticeBanner';
+import { PoppyPlantSvg } from '@/components/BotanicalArt';
 import { ScreenShell } from '@/components/ScreenShell';
+import { StateView } from '@/components/StateView';
+import { SummaryCard } from '@/components/SummaryCard';
 import { GuideTarget, useFlowerGuide } from '@/guide';
 import {
   useAdvanceMockRampOrder,
   useCreateMockRampOrder,
 } from '@/hooks/useAmapolasApi';
-import { getPalette, LAYOUT, TYPOGRAPHY } from '@/theme/tokens';
+import { FONTS, getPalette } from '@/theme/tokens';
 import { formatPesos } from '@/utils/format';
 
-const cashSchema = z.object({
-  amount: z
-    .string()
-    .trim()
-    .refine((v) => /^\d+$/.test(v) && Number(v) >= 1000, {
-      message: 'Ingresa un monto de práctica desde $1.000.',
-    }),
-});
-
-type CashFormValues = z.infer<typeof cashSchema>;
+type CashStep = 'ramp' | 'amount' | 'quote' | 'provider' | 'pending' | 'done';
 
 export default function CashMockRampScreen() {
+  const router = useRouter();
   const { env } = useSession();
   const palette = getPalette(env);
   const { registerScreen, registerFieldHandler, setExternalProtectedView } =
     useFlowerGuide();
 
-  const [direction, setDirection] = useState<'CASH_OUT' | 'CASH_IN'>('CASH_OUT');
+  const [step, setStep] = useState<CashStep>('ramp');
+  const [direction, setDirection] = useState<'CASH_IN' | 'CASH_OUT'>('CASH_IN');
+  const [rawPesos, setRawPesos] = useState('40000');
   const [order, setOrder] = useState<MockRampOrder | null>(null);
-  const [externalModalOpen, setExternalModalOpen] = useState(false);
 
   const createOrder = useCreateMockRampOrder();
   const advanceOrder = useAdvanceMockRampOrder();
 
-  const {
-    control,
-    handleSubmit,
-    getValues,
-    setValue,
-    formState: { errors },
-  } = useForm<CashFormValues>({
-    resolver: zodResolver(cashSchema),
-    defaultValues: { amount: '20000' },
-  });
+  const amountPesos = Number(rawPesos) || 0;
+  const amountCents = amountPesos * 100;
 
   useEffect(() => {
     registerScreen('cash', ['cash_amount_input', 'cash_quote_btn'], ['amount']);
@@ -58,333 +44,293 @@ export default function CashMockRampScreen() {
 
   useEffect(() => {
     const unsub = registerFieldHandler('amount', {
-      getValue: () => getValues('amount'),
-      setValue: (v) =>
-        setValue('amount', v.replace(/[^\d]/g, ''), { shouldValidate: true }),
+      getValue: () => rawPesos,
+      setValue: (v) => setRawPesos(v.replace(/[^\d]/g, '').slice(0, 8)),
     });
     return unsub;
-  }, [registerFieldHandler, getValues, setValue]);
+  }, [registerFieldHandler, rawPesos]);
 
   // Hide FlowerGuide during simulated external verification view
   useEffect(() => {
-    setExternalProtectedView(externalModalOpen);
+    setExternalProtectedView(step === 'provider');
     return () => setExternalProtectedView(false);
-  }, [externalModalOpen, setExternalProtectedView]);
+  }, [step, setExternalProtectedView]);
 
-  const onCreateQuote = async (values: CashFormValues) => {
-    const amountCents = Number(values.amount) * 100;
+  const handleDigit = (digit: string) => {
+    setRawPesos((prev) => {
+      const next = prev === '0' ? digit : `${prev}${digit}`;
+      return next.slice(0, 8);
+    });
+  };
+
+  const handleBackspace = () => {
+    setRawPesos((prev) => (prev.length <= 1 ? '' : prev.slice(0, -1)));
+  };
+
+  const handleCreateQuote = async () => {
+    if (amountPesos < 1000) return;
     const created = await createOrder.mutateAsync({
       direction,
       amountCents,
     });
     setOrder(created);
+    setStep('quote');
   };
 
-  const handleAdvance = async () => {
+  const handleProviderContinue = async () => {
     if (!order) return;
     const updated = await advanceOrder.mutateAsync({ order });
     setOrder(updated);
+    setStep('pending');
   };
 
-  return (
-    <ScreenShell
-      title="Efectivo simulado"
-      subtitle="MockRamp · Flujo educativo de cotización, verificación y entrega ficticia."
-      env={env}
-    >
-      <View
-        style={[
-          styles.noticeBanner,
-          { backgroundColor: palette.surfaceAlt, borderColor: palette.accent },
-        ]}
-        accessible
-        accessibilityRole="text"
-      >
-        <Text style={[styles.noticeText, { color: palette.text }]} maxFontSizeMultiplier={2}>
-          Simulación MockRamp · Solo práctica, sin MoneyGram real, sin
-          documentos ni disponibilidad en Colombia.
-        </Text>
-      </View>
+  const handleCheckStatus = async () => {
+    if (!order) return;
+    const updated = await advanceOrder.mutateAsync({ order });
+    setOrder(updated);
+    if (updated.status === 'COMPLETED') {
+      setStep('done');
+    }
+  };
 
-      {!order ? (
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: palette.surface, borderColor: palette.border },
-          ]}
-        >
-          <View style={styles.dirRow}>
-            <BigButton
-              label="Retiro simulado"
-              onPress={() => setDirection('CASH_OUT')}
-              env={env}
-              variant={direction === 'CASH_OUT' ? 'primary' : 'secondary'}
-              style={styles.flexBtn}
-            />
-            <BigButton
-              label="Ingreso simulado"
-              onPress={() => setDirection('CASH_IN')}
-              env={env}
-              variant={direction === 'CASH_IN' ? 'primary' : 'secondary'}
-              style={styles.flexBtn}
-            />
-          </View>
+  const isCashIn = direction === 'CASH_IN';
+
+  // Step 6: Done
+  if (step === 'done' && order) {
+    return (
+      <ScreenShell hideHeader env={env}>
+        <StateView
+          icon="Check"
+          title={isCashIn ? 'Ingreso completado' : 'Retiro completado'}
+          amount={formatPesos(order.amountCents)}
+          message={
+            isCashIn ? 'Recibidos en tu cuenta' : 'Entregados en efectivo'
+          }
+          primaryLabel="Listo"
+          onPrimary={() => router.replace('/(app)')}
+          env={env}
+        />
+      </ScreenShell>
+    );
+  }
+
+  // Step 5: Pending
+  if (step === 'pending' && order) {
+    return (
+      <ScreenShell
+        title={isCashIn ? 'Ingreso pendiente' : 'Retiro pendiente'}
+        onBack={() => setStep('ramp')}
+        env={env}
+      >
+        <StateView
+          icon="Banknote"
+          title={isCashIn ? 'Entrega el efectivo' : 'Recoge el efectivo'}
+          message={`${order.pickupCode ? `Código simulado: ${order.pickupCode}|` : ''}Sigue las instrucciones del punto autorizado.`}
+          primaryLabel="Consultar estado"
+          onPrimary={handleCheckStatus}
+          env={env}
+        />
+      </ScreenShell>
+    );
+  }
+
+  // Step 4: Provider external protected view (FlowerGuide hidden)
+  if (step === 'provider' && order) {
+    return (
+      <ScreenShell
+        title="Proveedor"
+        onBack={() => setStep('quote')}
+        env={env}
+        reserveFlowerSpace={false}
+      >
+        <StateView
+          icon="ShieldCheck"
+          title="Verifica tu identidad"
+          message="El proveedor te pedirá tus datos.|La guía no puede verlos."
+          primaryLabel="Ver instrucciones"
+          onPrimary={handleProviderContinue}
+          env={env}
+        />
+      </ScreenShell>
+    );
+  }
+
+  // Step 3: Quote review
+  if (step === 'quote' && order) {
+    return (
+      <ScreenShell
+        title={isCashIn ? 'Revisa el ingreso' : 'Revisa el retiro'}
+        onBack={() => setStep('amount')}
+        env={env}
+      >
+        <View style={styles.sectionWrap}>
+          <Text
+            style={[styles.prompt, { color: palette.ink }]}
+            maxFontSizeMultiplier={2}
+          >
+            {isCashIn ? 'Entregas en efectivo' : 'Recibes en efectivo'}
+          </Text>
+
+          <AmountText
+            amountCents={order.amountCents}
+            env={env}
+            size={52}
+            style={styles.centerText}
+          />
+
+          <SummaryCard
+            env={env}
+            rows={[
+              ['Cambio', '1 AMAP = $1'],
+              ['Comisión', formatPesos(order.feeCents)],
+              [
+                isCashIn ? 'Recibes' : 'Total a descontar',
+                formatPesos(order.totalCents),
+              ],
+              ['Validez', '2 minutos'],
+            ]}
+          />
+
+          <BigButton
+            label="Continuar"
+            onPress={() => setStep('provider')}
+            env={env}
+          />
+          <BigButton
+            label="Cancelar"
+            onPress={() => {
+              setOrder(null);
+              setStep('ramp');
+            }}
+            env={env}
+            variant="ghost"
+          />
+        </View>
+      </ScreenShell>
+    );
+  }
+
+  // Step 2: Amount keypad
+  if (step === 'amount') {
+    return (
+      <ScreenShell
+        title={isCashIn ? 'Ingresar efectivo' : 'Retirar efectivo'}
+        onBack={() => setStep('ramp')}
+        env={env}
+      >
+        <View style={styles.sectionWrap}>
+          <Text
+            style={[styles.prompt, { color: palette.ink }]}
+            maxFontSizeMultiplier={2}
+          >
+            {isCashIn ? '¿Cuánto vas a entregar?' : '¿Cuánto quieres recibir?'}
+          </Text>
 
           <GuideTarget targetId="cash_amount_input">
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: palette.text }]} maxFontSizeMultiplier={2}>
-                Monto ficticio en pesos
-              </Text>
-              <Controller
-                control={control}
-                name="amount"
-                render={({ field: { onChange, onBlur, value } }) => (
-                  <TextInput
-                    style={[
-                      styles.input,
-                      {
-                        color: palette.text,
-                        borderColor: errors.amount ? palette.danger : palette.border,
-                        backgroundColor: palette.bg,
-                      },
-                    ]}
-                    keyboardType="numeric"
-                    placeholder="20000"
-                    placeholderTextColor={palette.textMuted}
-                    value={value}
-                    onBlur={onBlur}
-                    onChangeText={onChange}
-                  />
-                )}
-              />
-              {errors.amount ? (
-                <Text style={[styles.errorText, { color: palette.danger }]} maxFontSizeMultiplier={2}>
-                  {errors.amount.message}
-                </Text>
-              ) : null}
-            </View>
+            <AmountText
+              amountCents={amountCents}
+              env={env}
+              size={52}
+              style={styles.centerText}
+            />
           </GuideTarget>
 
           <GuideTarget targetId="cash_quote_btn">
-            <BigButton
-              label="Cotizar en MockRamp"
-              onPress={handleSubmit(onCreateQuote)}
+            <AmountKeypad
               env={env}
-              loading={createOrder.isPending}
+              onDigit={handleDigit}
+              onBackspace={handleBackspace}
+              ctaLabel="Revisar"
+              onSubmit={handleCreateQuote}
+              ctaDisabled={amountPesos < 1000}
+              ctaLoading={createOrder.isPending}
             />
           </GuideTarget>
         </View>
-      ) : (
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: palette.surface, borderColor: palette.primary },
-          ]}
+      </ScreenShell>
+    );
+  }
+
+  // Step 1: Ramp landing
+  return (
+    <ScreenShell
+      title="Ingresar o retirar"
+      onBack={() => router.back()}
+      env={env}
+    >
+      <View style={styles.landingWrap}>
+        <View style={styles.plantWrap}>
+          <PoppyPlantSvg env={env} width={140} height={220} />
+        </View>
+
+        <Text
+          style={[styles.simCaption, { color: palette.ink }]}
+          maxFontSizeMultiplier={2}
         >
-          <PracticeBanner env={env} />
-          <Text style={[styles.cardTitle, { color: palette.text }]} maxFontSizeMultiplier={2}>
-            Estado: {order.status}
-          </Text>
-          <AmountText amountCents={order.amountCents} env={env} />
+          Simulación MockRamp · Solo práctica, sin documentos ni disponibilidad en
+          Colombia.
+        </Text>
 
-          <View style={styles.detailRow}>
-            <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-              Proveedor
-            </Text>
-            <Text style={[styles.detailVal, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              MockRamp (Simulado)
-            </Text>
-          </View>
-
-          <View style={styles.detailRow}>
-            <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-              Costo simulado
-            </Text>
-            <Text style={[styles.detailVal, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              {formatPesos(order.feeCents)}
-            </Text>
-          </View>
-
-          <View style={styles.detailRow}>
-            <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-              Total
-            </Text>
-            <Text style={[styles.detailVal, { color: palette.primary }]} maxFontSizeMultiplier={2}>
-              {formatPesos(order.totalCents)}
-            </Text>
-          </View>
-
-          <View style={styles.detailRow}>
-            <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-              Vence
-            </Text>
-            <Text style={[styles.detailVal, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              {order.expiresAt}
-            </Text>
-          </View>
-
-          {order.pickupCode ? (
-            <View
-              style={[
-                styles.codeBox,
-                { backgroundColor: palette.surfaceAlt, borderColor: palette.primary },
-              ]}
-            >
-              <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-                Código de entrega simulado
-              </Text>
-              <Text style={[styles.codeText, { color: palette.primary }]} maxFontSizeMultiplier={2}>
-                {order.pickupCode}
-              </Text>
-            </View>
-          ) : null}
-
-          {order.status === 'QUOTED' ? (
-            <BigButton
-              label="Abrir verificación externa simulada"
-              onPress={() => setExternalModalOpen(true)}
-              env={env}
-            />
-          ) : null}
-
-          {order.status === 'PENDING_VERIFICATION' || order.status === 'READY_FOR_PICKUP' ? (
-            <BigButton
-              label={
-                order.status === 'PENDING_VERIFICATION'
-                  ? 'Avanzar a código listo'
-                  : 'Completar entrega simulada'
-              }
-              onPress={handleAdvance}
-              env={env}
-              loading={advanceOrder.isPending}
-            />
-          ) : null}
-
+        <View style={styles.landingButtons}>
           <BigButton
-            label={order.status === 'COMPLETED' ? 'Nueva simulación' : 'Cancelar simulación'}
-            onPress={() => setOrder(null)}
+            label="Ingresar efectivo"
+            icon="ArrowDownLeft"
+            onPress={() => {
+              setDirection('CASH_IN');
+              setRawPesos('40000');
+              setStep('amount');
+            }}
+            env={env}
+            variant="primary"
+          />
+          <BigButton
+            label="Retirar efectivo"
+            icon="ArrowUpRight"
+            onPress={() => {
+              setDirection('CASH_OUT');
+              setRawPesos('40000');
+              setStep('amount');
+            }}
             env={env}
             variant="secondary"
           />
         </View>
-      )}
-
-      <Modal
-        visible={externalModalOpen}
-        animationType="slide"
-        onRequestClose={() => setExternalModalOpen(false)}
-      >
-        <View style={[styles.externalScreen, { backgroundColor: palette.bg }]}>
-          <PracticeBanner env={env} />
-          <View style={styles.externalBody}>
-            <Text style={[styles.cardTitle, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              Vista externa protegida (Simulada)
-            </Text>
-            <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-              La flor guía se oculta automáticamente en vistas externas. No
-              pedimos cédula ni documentos reales.
-            </Text>
-            <BigButton
-              label="Confirmar verificación simulada"
-              onPress={async () => {
-                setExternalModalOpen(false);
-                await handleAdvance();
-              }}
-              env={env}
-            />
-            <BigButton
-              label="Volver sin verificar"
-              onPress={() => setExternalModalOpen(false)}
-              env={env}
-              variant="secondary"
-            />
-          </View>
-        </View>
-      </Modal>
+      </View>
     </ScreenShell>
   );
 }
 
 const styles = StyleSheet.create({
-  noticeBanner: {
-    borderWidth: 1.5,
-    borderRadius: 12,
-    padding: 14,
-  },
-  noticeText: {
-    fontSize: TYPOGRAPHY.body,
-    fontWeight: '700',
-    lineHeight: 25,
-  },
-  card: {
-    borderWidth: 1.5,
-    borderRadius: LAYOUT.cardRadius,
-    padding: 20,
-    gap: 14,
-  },
-  cardTitle: {
-    fontSize: TYPOGRAPHY.heading,
-    fontWeight: '800',
-  },
-  dirRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  flexBtn: {
-    flex: 1,
-  },
-  fieldGroup: {
-    gap: 8,
-  },
-  label: {
-    fontSize: TYPOGRAPHY.label,
-    fontWeight: '700',
-  },
-  input: {
-    minHeight: LAYOUT.minTouchTarget,
-    borderWidth: 1.5,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    fontSize: TYPOGRAPHY.bodyLarge,
-  },
-  errorText: {
-    fontSize: TYPOGRAPHY.body,
-    fontWeight: '600',
-  },
-  detailRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  landingWrap: {
     alignItems: 'center',
-    gap: 12,
+    gap: 18,
+    paddingTop: 8,
   },
-  detailKey: {
-    fontSize: TYPOGRAPHY.body,
-  },
-  detailVal: {
-    fontSize: TYPOGRAPHY.body,
-    fontWeight: '700',
-    flexShrink: 1,
-    textAlign: 'right',
-  },
-  codeBox: {
-    borderWidth: 1.5,
-    borderRadius: 12,
-    padding: 14,
+  plantWrap: {
     alignItems: 'center',
-    gap: 6,
-  },
-  codeText: {
-    fontSize: TYPOGRAPHY.heading,
-    fontWeight: '800',
-    letterSpacing: 1.5,
-  },
-  externalScreen: {
-    flex: 1,
-  },
-  externalBody: {
-    flex: 1,
-    padding: 24,
     justifyContent: 'center',
+  },
+  simCaption: {
+    fontFamily: FONTS.sans,
+    fontSize: 14,
+    textAlign: 'center',
+    opacity: 0.72,
+    paddingHorizontal: 8,
+  },
+  landingButtons: {
+    width: '100%',
+    gap: 12,
+    marginTop: 6,
+  },
+  sectionWrap: {
     gap: 16,
+  },
+  prompt: {
+    fontFamily: FONTS.sans,
+    fontSize: 19,
+    textAlign: 'center',
+  },
+  centerText: {
+    textAlign: 'center',
   },
 });

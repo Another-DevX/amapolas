@@ -2,6 +2,7 @@ import React from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -9,14 +10,17 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSession } from '../auth/SessionContext';
-import { EnvMode, getPalette, LAYOUT, TYPOGRAPHY } from '../theme/tokens';
+import { EnvMode, FONTS, getPalette, LAYOUT, TYPOGRAPHY } from '../theme/tokens';
 import { BigButton } from './BigButton';
+import { LucideIcon } from './LucideIcon';
 import { PracticeBanner } from './PracticeBanner';
 
 export interface ScreenShellProps {
-  title: string;
+  title?: string;
   subtitle?: string;
   env?: EnvMode;
+  onBack?: () => void;
+  hideHeader?: boolean;
   scrollable?: boolean;
   reserveFlowerSpace?: boolean;
   /** Optional explicit discrepancy message to trigger the full blocking guard. */
@@ -28,14 +32,16 @@ export interface ScreenShellProps {
  * Shared screen wrapper enforcing Real/Practice structural parity:
  * - SafeAreaView + KeyboardAvoidingView
  * - Persistent PracticeBanner (also preserved on blocking error screens)
- * - Consistent header hierarchy
- * - Reserved bottom padding for the centered fixed FlowerGuide
+ * - Centered serif header matching Amapolas-A37/ui.cjs `header()` with optional back ArrowLeft
+ * - Reserved bottom padding for the centered fixed FlowerGuide badge
  * - Full blocking Env Discrepancy Guard
  */
 export function ScreenShell({
-  title,
+  title = '',
   subtitle,
   env: envOverride,
+  onBack,
+  hideHeader = false,
   scrollable = true,
   reserveFlowerSpace = true,
   discrepancyError,
@@ -46,6 +52,55 @@ export function ScreenShell({
   const palette = getPalette(activeEnv);
 
   const blockingError = discrepancyError || envDiscrepancyError;
+  const titleFontSize = title.length > 18 ? 23 : 27;
+
+  const renderHeader = () => {
+    if (hideHeader || !title) {
+      return null;
+    }
+    return (
+      <View style={styles.headerWrap}>
+        <View style={styles.headerRow}>
+          {onBack ? (
+            <Pressable
+              onPress={onBack}
+              accessibilityRole="button"
+              accessibilityLabel="Volver"
+              hitSlop={8}
+              style={styles.backBtn}
+            >
+              <LucideIcon name="ArrowLeft" size={27} color={palette.ink} />
+            </Pressable>
+          ) : (
+            <View style={styles.backPlaceholder} />
+          )}
+
+          <Text
+            style={[
+              styles.title,
+              { color: palette.ink, fontSize: titleFontSize },
+            ]}
+            accessibilityRole="header"
+            numberOfLines={2}
+            maxFontSizeMultiplier={2}
+          >
+            {title}
+          </Text>
+
+          <View style={styles.backPlaceholder} />
+        </View>
+
+        {subtitle ? (
+          <Text
+            style={[styles.subtitle, { color: palette.ink }]}
+            maxFontSizeMultiplier={2}
+          >
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
+    );
+  };
 
   return (
     <SafeAreaView
@@ -56,19 +111,19 @@ export function ScreenShell({
 
       {blockingError ? (
         <View
-          style={[styles.blockedContainer, { backgroundColor: palette.dangerBg }]}
+          style={[styles.blockedContainer, { backgroundColor: palette.soft }]}
           accessible
           accessibilityRole="alert"
           testID="env-discrepancy-guard"
         >
           <Text
-            style={[styles.blockedTitle, { color: palette.danger }]}
+            style={[styles.blockedTitle, { color: palette.accent }]}
             maxFontSizeMultiplier={2}
           >
             Operación bloqueada
           </Text>
           <Text
-            style={[styles.blockedBody, { color: palette.text }]}
+            style={[styles.blockedBody, { color: palette.ink }]}
             maxFontSizeMultiplier={2}
           >
             {blockingError}
@@ -93,23 +148,7 @@ export function ScreenShell({
               ]}
               keyboardShouldPersistTaps="handled"
             >
-              <View style={styles.header}>
-                <Text
-                  style={[styles.title, { color: palette.text }]}
-                  accessibilityRole="header"
-                  maxFontSizeMultiplier={2}
-                >
-                  {title}
-                </Text>
-                {subtitle ? (
-                  <Text
-                    style={[styles.subtitle, { color: palette.textMuted }]}
-                    maxFontSizeMultiplier={2}
-                  >
-                    {subtitle}
-                  </Text>
-                ) : null}
-              </View>
+              {renderHeader()}
               {children}
             </ScrollView>
           ) : (
@@ -120,23 +159,7 @@ export function ScreenShell({
                 reserveFlowerSpace && { paddingBottom: LAYOUT.flowerSlotHeight + 24 },
               ]}
             >
-              <View style={styles.header}>
-                <Text
-                  style={[styles.title, { color: palette.text }]}
-                  accessibilityRole="header"
-                  maxFontSizeMultiplier={2}
-                >
-                  {title}
-                </Text>
-                {subtitle ? (
-                  <Text
-                    style={[styles.subtitle, { color: palette.textMuted }]}
-                    maxFontSizeMultiplier={2}
-                  >
-                    {subtitle}
-                  </Text>
-                ) : null}
-              </View>
+              {renderHeader()}
               {children}
             </View>
           )}
@@ -158,15 +181,37 @@ const styles = StyleSheet.create({
     paddingTop: LAYOUT.screenPaddingTop,
     gap: LAYOUT.sectionGap,
   },
-  header: {
+  headerWrap: {
     gap: 6,
+    marginBottom: 4,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 52,
+  },
+  backBtn: {
+    width: 48,
+    height: 48,
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+  },
+  backPlaceholder: {
+    width: 48,
+    height: 48,
   },
   title: {
-    fontSize: TYPOGRAPHY.title,
-    fontWeight: '800',
+    flex: 1,
+    fontFamily: FONTS.serif,
+    fontWeight: '700',
+    textAlign: 'center',
   },
   subtitle: {
+    fontFamily: FONTS.sans,
     fontSize: TYPOGRAPHY.body,
+    textAlign: 'center',
+    opacity: 0.88,
   },
   blockedContainer: {
     flex: 1,
@@ -175,10 +220,12 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   blockedTitle: {
+    fontFamily: FONTS.serif,
     fontSize: TYPOGRAPHY.title,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   blockedBody: {
+    fontFamily: FONTS.sans,
     fontSize: TYPOGRAPHY.body,
     lineHeight: 26,
   },

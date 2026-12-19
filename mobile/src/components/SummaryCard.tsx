@@ -1,0 +1,77 @@
+import React from 'react';
+import { StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { type EnvMode, FONTS, getPalette } from '../theme/tokens';
+
+export interface SummaryCardProps {
+  rows: ReadonlyArray<readonly [string, string]>;
+  env: EnvMode;
+  style?: ViewStyle;
+  testID?: string;
+}
+
+/**
+ * Exact match to Amapolas-A37/ui.cjs `summary()`:
+ * - borderRadius: 19, backgroundColor: `light`
+ * - Clean rows of [label, value] with 17sp left / 18sp bold right
+ */
+export function SummaryCard({ rows, env, style, testID }: SummaryCardProps) {
+  const palette = getPalette(env);
+
+  return (
+    <View
+      style={[styles.card, { backgroundColor: palette.light }, style]}
+      testID={testID}
+    >
+      {rows.map(([label, value], idx) => (
+        <View
+          key={`${label}-${idx}`}
+          style={styles.row}
+          accessible
+          accessibilityLabel={`${label}: ${value}`}
+        >
+          <Text
+            style={[styles.label, { color: palette.ink }]}
+            maxFontSizeMultiplier={2}
+          >
+            {label}
+          </Text>
+          <Text
+            style={[styles.value, { color: palette.ink }]}
+            maxFontSizeMultiplier={2}
+          >
+            {value}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    borderRadius: 19,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+  },
+  row: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 6,
+  },
+  label: {
+    fontFamily: FONTS.sans,
+    fontSize: 17,
+    fontWeight: '400',
+    flexShrink: 1,
+  },
+  value: {
+    fontFamily: FONTS.sans,
+    fontSize: 18,
+    fontWeight: '700',
+    textAlign: 'right',
+    flexShrink: 0,
+  },
+});

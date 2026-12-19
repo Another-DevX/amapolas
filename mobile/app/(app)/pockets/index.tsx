@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Modal, StyleSheet, Text, TextInput, View } from 'react-native';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { Controller, useForm } from 'react-hook-form';
-import { z } from 'zod';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { Pocket } from '@/api/types';
 import { useSession } from '@/auth/SessionContext';
+import { AmountKeypad } from '@/components/AmountKeypad';
 import { AmountText } from '@/components/AmountText';
 import { BigButton } from '@/components/BigButton';
-import { PracticeBanner } from '@/components/PracticeBanner';
+import { PoppyPlantSvg } from '@/components/BotanicalArt';
 import { ScreenShell } from '@/components/ScreenShell';
+import { StateView } from '@/components/StateView';
+import { SummaryCard } from '@/components/SummaryCard';
 import { GuideTarget, useFlowerGuide } from '@/guide';
 import {
   useAccountSummary,
@@ -15,29 +17,13 @@ import {
   usePocketMove,
   usePockets,
 } from '@/hooks/useAmapolasApi';
-import { getPalette, LAYOUT, TYPOGRAPHY } from '@/theme/tokens';
+import { FONTS, getPalette } from '@/theme/tokens';
 import { formatPesos } from '@/utils/format';
 
-const pocketSchema = z.object({
-  pocketName: z.string().trim().min(2, 'Escribe un nombre para el apartado.'),
-  amount: z
-    .string()
-    .trim()
-    .refine((v) => /^\d+$/.test(v) && Number(v) >= 100, {
-      message: 'Ingresa un monto válido en pesos (mínimo $100).',
-    }),
-});
-
-type PocketFormValues = z.infer<typeof pocketSchema>;
-
-interface PocketReceipt {
-  title: string;
-  pocketName: string;
-  amountCents: number;
-  timestamp: string;
-}
+type PocketStep = 'list' | 'create' | 'deposit' | 'review' | 'reserved' | 'release';
 
 export default function PocketsScreen() {
+  const router = useRouter();
   const { env } = useSession();
   const palette = getPalette(env);
   const { registerScreen, registerFieldHandler } = useFlowerGuide();
@@ -47,24 +33,17 @@ export default function PocketsScreen() {
   const createPocket = useCreatePocket();
   const pocketMove = usePocketMove();
 
-  const [moveAmount, setMoveAmount] = useState('6000');
-  const [receipt, setReceipt] = useState<PocketReceipt | null>(null);
+  const availableCents = summary.data?.availableBalanceCents ?? 0;
+  const confirmedCents = summary.data?.confirmedBalanceCents ?? 0;
+
+  const [step, setStep] = useState<PocketStep>('list');
+  const [newName, setNewName] = useState('Materiales');
+  const [activePocket, setActivePocket] = useState<Pocket | null>(null);
+  const [rawPesos, setRawPesos] = useState('6000');
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const {
-    control,
-    handleSubmit,
-    getValues,
-    setValue,
-    reset,
-    formState: { errors },
-  } = useForm<PocketFormValues>({
-    resolver: zodResolver(pocketSchema),
-    defaultValues: {
-      pocketName: '',
-      amount: '6000',
-    },
-  });
+  const amountPesos = Number(rawPesos) || 0;
+  const amountCents = amountPesos * 100;
 
   useEffect(() => {
     registerScreen(
@@ -76,365 +55,454 @@ export default function PocketsScreen() {
 
   useEffect(() => {
     const unsubName = registerFieldHandler('pocketName', {
-      getValue: () => getValues('pocketName'),
-      setValue: (v) => setValue('pocketName', v, { shouldValidate: true }),
+      getValue: () => newName,
+      setValue: (v) => setNewName(v.slice(0, 32)),
     });
     const unsubAmount = registerFieldHandler('amount', {
-      getValue: () => getValues('amount'),
-      setValue: (v) => {
-        const clean = v.replace(/[^\d]/g, '');
-        setValue('amount', clean, { shouldValidate: true });
-        setMoveAmount(clean);
-      },
+      getValue: () => rawPesos,
+      setValue: (v) => setRawPesos(v.replace(/[^\d]/g, '').slice(0, 8)),
     });
     return () => {
       unsubName();
       unsubAmount();
     };
-  }, [registerFieldHandler, getValues, setValue]);
+  }, [registerFieldHandler, newName, rawPesos]);
 
-  const onCreatePocket = async (values: PocketFormValues) => {
+  const handleDigit = (digit: string) => {
+    setRawPesos((prev) => {
+      const next = prev === '0' ? digit : `${prev}${digit}`;
+      return next.slice(0, 8);
+    });
+  };
+
+  const handleBackspace = () => {
+    setRawPesos((prev) => (prev.length <= 1 ? '' : prev.slice(0, -1)));
+  };
+
+  const handleCreateNamedPocket = async (nameToCreate: string) => {
+    const trimmed = nameToCreate.trim();
+    if (trimmed.length < 2) return;
     setActionError(null);
-    const amountCents = Number(values.amount) * 100;
     try {
       const created = await createPocket.mutateAsync({
-        name: values.pocketName.trim(),
-        initialDepositCents: amountCents,
+        name: trimmed,
+        initialDepositCents: 0,
       });
-      setReceipt({
-        title: 'Apartado creado',
-        pocketName: created.name,
-        amountCents,
-        timestamp: new Date().toISOString(),
-      });
-      reset({ pocketName: '', amount: '6000' });
+      setActivePocket(created);
+      setRawPesos('6000');
+      setStep('deposit');
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Error creando apartado.');
+      setActionError(
+        err instanceof Error ? err.message : 'No pudimos crear el apartado.',
+      );
     }
   };
 
-  const handleMove = async (
-    pocketId: string,
-    pocketName: string,
-    direction: 'deposit' | 'withdraw',
-  ) => {
+  const handleConfirmDeposit = async () => {
+    if (!activePocket || amountPesos < 100) return;
     setActionError(null);
-    const pesos = Number(moveAmount.replace(/[^\d]/g, ''));
-    if (!pesos || pesos < 100) {
-      setActionError('Ingresa un monto válido (mínimo $100) para mover.');
+    try {
+      const updated = await pocketMove.mutateAsync({
+        pocketId: activePocket.id,
+        direction: 'deposit',
+        amountCents,
+      });
+      setActivePocket(updated);
+      setStep('reserved');
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'No pudimos apartar ese monto.',
+      );
+    }
+  };
+
+  const handleWithdrawAll = async () => {
+    if (!activePocket || activePocket.balanceCents <= 0) {
+      setStep('list');
       return;
     }
-    const amountCents = pesos * 100;
+    setActionError(null);
     try {
-      await pocketMove.mutateAsync({ pocketId, direction, amountCents });
-      setReceipt({
-        title: direction === 'deposit' ? 'Dinero apartado' : 'Retiro de apartado',
-        pocketName,
-        amountCents,
-        timestamp: new Date().toISOString(),
+      const updated = await pocketMove.mutateAsync({
+        pocketId: activePocket.id,
+        direction: 'withdraw',
+        amountCents: activePocket.balanceCents,
       });
+      setActivePocket(updated);
+      setStep('list');
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Error moviendo apartado.');
+      setActionError(
+        err instanceof Error ? err.message : 'No pudimos liberar el apartado.',
+      );
     }
   };
 
-  return (
-    <ScreenShell
-      title="Apartar dinero"
-      subtitle="Reserva contable sin bloqueo on-chain. Disponible = confirmado menos apartados."
-      env={env}
-    >
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: palette.surface, borderColor: palette.border },
-        ]}
+  // Step 6: Release confirmation
+  if (step === 'release' && activePocket) {
+    return (
+      <ScreenShell
+        title={activePocket.name}
+        onBack={() => setStep('reserved')}
+        env={env}
       >
-        <Text style={[styles.sectionLabel, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-          Disponible ahora
-        </Text>
-        <AmountText
-          amountCents={summary.data?.availableBalanceCents ?? 0}
+        <StateView
+          icon="Layers"
+          title={`Liberar ${formatPesos(activePocket.balanceCents)}`}
+          message={`Volverías a tener ${formatPesos(availableCents + activePocket.balanceCents)}|disponibles en tu cuenta.`}
+          primaryLabel="Confirmar"
+          onPrimary={handleWithdrawAll}
+          secondaryLabel="Cancelar"
+          onSecondary={() => setStep('reserved')}
           env={env}
-          size="large"
-          testID="pockets-available-amount"
         />
+      </ScreenShell>
+    );
+  }
 
-        <View style={styles.detailRow}>
-          <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-            Saldo confirmado
-          </Text>
-          <Text style={[styles.detailVal, { color: palette.text }]} maxFontSizeMultiplier={2}>
-            {formatPesos(summary.data?.confirmedBalanceCents ?? 0)}
-          </Text>
-        </View>
-        <View style={styles.detailRow}>
-          <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-            Total en apartados
-          </Text>
-          <Text style={[styles.detailVal, { color: palette.primary }]} maxFontSizeMultiplier={2}>
-            {formatPesos(summary.data?.pocketsTotalCents ?? 0)}
-          </Text>
-        </View>
-      </View>
-
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: palette.surface, borderColor: palette.border },
-        ]}
+  // Step 5: Reserved state
+  if (step === 'reserved' && activePocket) {
+    return (
+      <ScreenShell
+        title={activePocket.name}
+        onBack={() => setStep('list')}
+        env={env}
       >
-        <Text style={[styles.cardTitle, { color: palette.text }]} maxFontSizeMultiplier={2}>
-          Crear nuevo apartado
-        </Text>
+        <View style={styles.sectionWrap}>
+          <AmountText
+            amountCents={activePocket.balanceCents}
+            env={env}
+            size={52}
+            style={styles.centerText}
+          />
+          <Text
+            style={[styles.prompt, { color: palette.ink }]}
+            maxFontSizeMultiplier={2}
+          >
+            Plata apartada
+          </Text>
 
-        <GuideTarget targetId="pocket_create_input">
-          <View style={styles.fieldGroup}>
-            <Text style={[styles.label, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              Nombre del apartado
+          <SummaryCard
+            env={env}
+            rows={[
+              ['Disponible', formatPesos(availableCents)],
+              ['Total', formatPesos(confirmedCents)],
+            ]}
+          />
+
+          <BigButton
+            label="Devolver al disponible"
+            onPress={() => setStep('release')}
+            env={env}
+            variant="secondary"
+            disabled={activePocket.balanceCents <= 0}
+          />
+          <BigButton
+            label="Listo"
+            onPress={() => setStep('list')}
+            env={env}
+            variant="ghost"
+          />
+        </View>
+      </ScreenShell>
+    );
+  }
+
+  // Step 4: Review deposit
+  if (step === 'review' && activePocket) {
+    const afterAvail = Math.max(0, availableCents - amountCents);
+    return (
+      <ScreenShell
+        title="Revisa el apartado"
+        onBack={() => setStep('deposit')}
+        env={env}
+      >
+        <View style={styles.sectionWrap}>
+          <Text
+            style={[styles.whoText, { color: palette.ink }]}
+            maxFontSizeMultiplier={2}
+          >
+            {activePocket.name}
+          </Text>
+
+          <AmountText
+            amountCents={amountCents}
+            env={env}
+            size={52}
+            style={styles.centerText}
+          />
+
+          <SummaryCard
+            env={env}
+            rows={[
+              ['Te quedarían', formatPesos(afterAvail)],
+              ['Total en tu cuenta', formatPesos(confirmedCents)],
+            ]}
+          />
+
+          <Text
+            style={[styles.prompt, { color: palette.ink }]}
+            maxFontSizeMultiplier={2}
+          >
+            Tu plata sigue en tu cuenta.
+          </Text>
+
+          {actionError ? (
+            <Text style={[styles.errorText, { color: palette.accent }]}>
+              {actionError}
             </Text>
-            <Controller
-              control={control}
-              name="pocketName"
-              render={({ field: { onChange, onBlur, value } }) => (
-                <TextInput
-                  style={[
-                    styles.input,
-                    {
-                      color: palette.text,
-                      borderColor: errors.pocketName ? palette.danger : palette.border,
-                      backgroundColor: palette.bg,
-                    },
-                  ]}
-                  placeholder="Ej: Arriendo o Insumos"
-                  placeholderTextColor={palette.textMuted}
-                  value={value}
-                  onBlur={onBlur}
-                  onChangeText={onChange}
-                />
-              )}
-            />
-            {errors.pocketName ? (
-              <Text style={[styles.errorText, { color: palette.danger }]} maxFontSizeMultiplier={2}>
-                {errors.pocketName.message}
-              </Text>
-            ) : null}
+          ) : null}
+
+          <BigButton
+            label="Confirmar apartado"
+            onPress={handleConfirmDeposit}
+            env={env}
+            loading={pocketMove.isPending}
+          />
+
+          <View style={styles.ghostRow}>
+            <View style={styles.halfCol}>
+              <BigButton
+                label="Corregir"
+                onPress={() => setStep('deposit')}
+                env={env}
+                variant="ghost"
+              />
+            </View>
+            <View style={styles.halfCol}>
+              <BigButton
+                label="Cancelar"
+                onPress={() => setStep('list')}
+                env={env}
+                variant="ghost"
+              />
+            </View>
           </View>
-        </GuideTarget>
+        </View>
+      </ScreenShell>
+    );
+  }
 
-        <GuideTarget targetId="pocket_amount_input">
-          <View style={styles.fieldGroup}>
-            <Text style={[styles.label, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              Monto inicial en pesos
-            </Text>
-            <Controller
-              control={control}
-              name="amount"
-              render={({ field: { onChange, onBlur, value } }) => (
-                <TextInput
-                  style={[
-                    styles.input,
-                    {
-                      color: palette.text,
-                      borderColor: errors.amount ? palette.danger : palette.border,
-                      backgroundColor: palette.bg,
-                    },
-                  ]}
-                  keyboardType="numeric"
-                  placeholder="6000"
-                  placeholderTextColor={palette.textMuted}
-                  value={value}
-                  onBlur={onBlur}
-                  onChangeText={(txt) => {
-                    onChange(txt);
-                    setMoveAmount(txt);
-                  }}
-                />
-              )}
-            />
-            {errors.amount ? (
-              <Text style={[styles.errorText, { color: palette.danger }]} maxFontSizeMultiplier={2}>
-                {errors.amount.message}
-              </Text>
-            ) : null}
+  // Step 3: Deposit keypad
+  if (step === 'deposit' && activePocket) {
+    return (
+      <ScreenShell
+        title={activePocket.name}
+        onBack={() => setStep('list')}
+        env={env}
+      >
+        <View style={styles.sectionWrap}>
+          <Text
+            style={[styles.prompt, { color: palette.ink }]}
+            maxFontSizeMultiplier={2}
+          >
+            ¿Cuánto quieres apartar?
+          </Text>
 
-            <BigButton
-              label="Usar ejemplo $6.000"
-              onPress={() => {
-                setValue('amount', '6000', { shouldValidate: true });
-                setMoveAmount('6000');
-              }}
+          <GuideTarget targetId="pocket_amount_input">
+            <AmountText
+              amountCents={amountCents}
               env={env}
-              variant="secondary"
+              size={52}
+              style={styles.centerText}
             />
-          </View>
-        </GuideTarget>
+          </GuideTarget>
 
-        {actionError ? (
-          <Text style={[styles.errorText, { color: palette.danger }]} maxFontSizeMultiplier={2}>
-            {actionError}
+          <AmountKeypad
+            env={env}
+            onDigit={handleDigit}
+            onBackspace={handleBackspace}
+            ctaLabel="Revisar"
+            onSubmit={() => setStep('review')}
+            ctaDisabled={amountPesos < 100}
+          />
+        </View>
+      </ScreenShell>
+    );
+  }
+
+  // Step 2: Create pocket name
+  if (step === 'create') {
+    return (
+      <ScreenShell
+        title="Crear apartado"
+        onBack={() => setStep('list')}
+        env={env}
+      >
+        <View style={styles.sectionWrap}>
+          <Text
+            style={[styles.prompt, { color: palette.ink }]}
+            maxFontSizeMultiplier={2}
+          >
+            ¿Cómo quieres llamarlo?
           </Text>
-        ) : null}
 
-        <BigButton
-          label="Crear apartado y reservar"
-          onPress={handleSubmit(onCreatePocket)}
-          env={env}
-          loading={createPocket.isPending}
-        />
-      </View>
+          <GuideTarget targetId="pocket_create_input">
+            <TextInput
+              style={[
+                styles.nameInput,
+                { backgroundColor: palette.light, color: palette.ink },
+              ]}
+              placeholder="Materiales"
+              placeholderTextColor={palette.ink}
+              value={newName}
+              onChangeText={(t) => setNewName(t.slice(0, 32))}
+              accessibilityLabel="Nombre del apartado"
+            />
+          </GuideTarget>
 
-      <GuideTarget targetId="pocket_list">
-        <View style={styles.listSection}>
-          <Text style={[styles.cardTitle, { color: palette.text }]} maxFontSizeMultiplier={2}>
-            Tus apartados
-          </Text>
-
-          {(pockets.data ?? []).length === 0 ? (
-            <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-              Aún no tienes apartados. Crea uno arriba con $6.000 de ejemplo.
+          {actionError ? (
+            <Text style={[styles.errorText, { color: palette.accent }]}>
+              {actionError}
             </Text>
+          ) : null}
+
+          <BigButton
+            label="Guardar nombre"
+            onPress={() => handleCreateNamedPocket(newName)}
+            env={env}
+            loading={createPocket.isPending}
+            disabled={newName.trim().length < 2}
+          />
+        </View>
+      </ScreenShell>
+    );
+  }
+
+  // Step 1: Pockets List
+  const pocketList = pockets.data ?? [];
+
+  return (
+    <ScreenShell title="Apartados" onBack={() => router.back()} env={env}>
+      <GuideTarget targetId="pocket_list">
+        <View style={styles.cardsWrap}>
+          {pocketList.length === 0 ? (
+            <Pressable
+              onPress={() => handleCreateNamedPocket('Materiales')}
+              accessibilityRole="button"
+              accessibilityLabel="Materiales, $0"
+              style={({ pressed }) => [
+                styles.potCard,
+                { backgroundColor: palette.light, opacity: pressed ? 0.85 : 1 },
+              ]}
+            >
+              <View style={styles.plantBackdrop} pointerEvents="none">
+                <PoppyPlantSvg env={env} size={140} />
+              </View>
+              <Text
+                style={[styles.potTitle, { color: palette.ink }]}
+                maxFontSizeMultiplier={2}
+              >
+                Materiales
+              </Text>
+              <AmountText amountCents={0} env={env} size={48} />
+            </Pressable>
           ) : (
-            (pockets.data ?? []).map((p) => (
-              <View
+            pocketList.map((p) => (
+              <Pressable
                 key={p.id}
-                style={[
-                  styles.card,
-                  { backgroundColor: palette.surface, borderColor: palette.border },
+                onPress={() => {
+                  setActivePocket(p);
+                  if (p.balanceCents > 0) {
+                    setStep('reserved');
+                  } else {
+                    setRawPesos('6000');
+                    setStep('deposit');
+                  }
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`${p.name}, ${formatPesos(p.balanceCents)}`}
+                style={({ pressed }) => [
+                  styles.potCard,
+                  { backgroundColor: palette.light, opacity: pressed ? 0.85 : 1 },
                 ]}
               >
-                <View style={styles.detailRow}>
-                  <Text style={[styles.cardTitle, { color: palette.text }]} maxFontSizeMultiplier={2}>
-                    {p.name}
-                  </Text>
-                  <Text style={[styles.detailVal, { color: palette.primary }]} maxFontSizeMultiplier={2}>
-                    {formatPesos(p.balanceCents)}
-                  </Text>
+                <View style={styles.plantBackdrop} pointerEvents="none">
+                  <PoppyPlantSvg env={env} size={140} />
                 </View>
-
-                <View style={styles.moveRow}>
-                  <BigButton
-                    label={`Apartar ${formatPesos((Number(moveAmount) || 6000) * 100)}`}
-                    onPress={() => handleMove(p.id, p.name, 'deposit')}
-                    env={env}
-                    variant="primary"
-                    loading={pocketMove.isPending}
-                    style={styles.flexBtn}
-                  />
-                  <BigButton
-                    label="Sacar"
-                    onPress={() => handleMove(p.id, p.name, 'withdraw')}
-                    env={env}
-                    variant="secondary"
-                    loading={pocketMove.isPending}
-                    style={styles.flexBtn}
-                  />
-                </View>
-              </View>
+                <Text
+                  style={[styles.potTitle, { color: palette.ink }]}
+                  maxFontSizeMultiplier={2}
+                >
+                  {p.name}
+                </Text>
+                <AmountText amountCents={p.balanceCents} env={env} size={48} />
+              </Pressable>
             ))
           )}
         </View>
       </GuideTarget>
 
-      <Modal
-        visible={Boolean(receipt)}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setReceipt(null)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View
-            style={[
-              styles.modalCard,
-              { backgroundColor: palette.surface, borderColor: palette.primary },
-            ]}
-          >
-            <PracticeBanner env={env} />
-            <Text style={[styles.cardTitle, { color: palette.text }]} maxFontSizeMultiplier={2}>
-              {receipt?.title}
-            </Text>
-            <AmountText amountCents={receipt?.amountCents ?? 0} env={env} />
-            <Text style={[styles.detailKey, { color: palette.textMuted }]} maxFontSizeMultiplier={2}>
-              Apartado: {receipt?.pocketName}
-            </Text>
-            <BigButton
-              label="Listo"
-              onPress={() => setReceipt(null)}
-              env={env}
-            />
-          </View>
-        </View>
-      </Modal>
+      <BigButton
+        label="Crear apartado"
+        icon="Plus"
+        onPress={() => {
+          setNewName('Materiales');
+          setStep('create');
+        }}
+        env={env}
+        variant="secondary"
+      />
     </ScreenShell>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    borderWidth: 1.5,
-    borderRadius: LAYOUT.cardRadius,
-    padding: 18,
+  cardsWrap: {
+    gap: 14,
+  },
+  potCard: {
+    borderRadius: 21,
+    minHeight: 190,
+    padding: 22,
+    justifyContent: 'center',
     gap: 12,
+    overflow: 'hidden',
+    position: 'relative',
   },
-  cardTitle: {
-    fontSize: TYPOGRAPHY.heading,
-    fontWeight: '800',
+  plantBackdrop: {
+    position: 'absolute',
+    right: -12,
+    top: 8,
   },
-  sectionLabel: {
-    fontSize: TYPOGRAPHY.body,
+  potTitle: {
+    fontFamily: FONTS.serif,
+    fontSize: 23,
     fontWeight: '700',
   },
-  fieldGroup: {
-    gap: 8,
+  sectionWrap: {
+    gap: 16,
   },
-  label: {
-    fontSize: TYPOGRAPHY.label,
-    fontWeight: '700',
+  prompt: {
+    fontFamily: FONTS.sans,
+    fontSize: 19,
+    textAlign: 'center',
   },
-  input: {
-    minHeight: LAYOUT.minTouchTarget,
-    borderWidth: 1.5,
+  whoText: {
+    fontFamily: FONTS.sans,
+    fontSize: 23,
+    textAlign: 'center',
+  },
+  centerText: {
+    textAlign: 'center',
+  },
+  nameInput: {
+    minHeight: 64,
     borderRadius: 12,
-    paddingHorizontal: 14,
-    fontSize: TYPOGRAPHY.bodyLarge,
+    paddingHorizontal: 18,
+    fontFamily: FONTS.sans,
+    fontSize: 22,
   },
-  detailRow: {
+  ghostRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
     gap: 12,
   },
-  detailKey: {
-    fontSize: TYPOGRAPHY.body,
-  },
-  detailVal: {
-    fontSize: TYPOGRAPHY.body,
-    fontWeight: '700',
-  },
-  listSection: {
-    gap: 12,
-  },
-  moveRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  flexBtn: {
+  halfCol: {
     flex: 1,
   },
   errorText: {
-    fontSize: TYPOGRAPHY.body,
+    fontFamily: FONTS.sans,
+    fontSize: 16,
     fontWeight: '600',
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  modalCard: {
-    borderWidth: 2,
-    borderRadius: LAYOUT.cardRadius,
-    padding: 20,
-    gap: 14,
+    textAlign: 'center',
   },
 });

@@ -12,16 +12,32 @@ import {
 import { AudioModule, RecordingPresets, useAudioRecorder } from 'expo-audio';
 import * as Speech from 'expo-speech';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getPalette, LAYOUT, TYPOGRAPHY, type EnvMode } from '../theme/tokens';
+import { BigButton } from '../components/BigButton';
+import { ListRow } from '../components/ListRow';
+import { LucideIcon } from '../components/LucideIcon';
+import { FONTS, getPalette, type EnvMode } from '../theme/tokens';
 import { useFlowerGuideInternal } from './FlowerGuideContext';
 import { askGuideAudio, askGuideText } from './guideApi';
 import { GuideCursorOverlay } from './GuideCursorOverlay';
-import { getLocalQuickOptions, getOfflineFallbackAnswer, type LocalQuickOption } from './localScripts';
+import {
+  getLocalQuickOptions,
+  getOfflineFallbackAnswer,
+  SCREEN_GUIDE_TITLE,
+  type LocalQuickOption,
+} from './localScripts';
 import { PoppyIcon } from './PoppyIcon';
 import { isForbiddenGuideTarget } from './safety';
 import type { NormalizedGuideReply, PendingFill } from './types';
 
 const MAX_RECORDING_MS = 15_000;
+
+/**
+ * Exact waveform bar heights ported from Amapolas-A37/views.cjs `voice`.
+ */
+const WAVEFORM_BARS = Array.from({ length: 25 }, (_, idx) => {
+  const i = idx - 12;
+  return Math.round(12 + Math.abs(Math.cos(i * 2.1)) * 68 * (1 - Math.abs(i) / 13));
+});
 
 export interface FlowerGuideOverlayProps {
   env?: EnvMode;
@@ -54,6 +70,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
   const [isEditingFill, setIsEditingFill] = useState(false);
   const [editFillDraft, setEditFillDraft] = useState('');
   const [isMuted, setIsMuted] = useState(false);
+  const [floatingTip, setFloatingTip] = useState<string | null>(null);
 
   const recordTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -140,6 +157,10 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
 
       if (reply.pointerTargetId && !isForbiddenGuideTarget(reply.pointerTargetId)) {
         schedulePointerClear();
+        if (!pendingFill) {
+          setFloatingTip(reply.responseText);
+          dispatch({ type: 'CLOSE_GUIDE' });
+        }
       }
 
       speakText(reply.responseText);
@@ -160,6 +181,8 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
       });
       if (option.targetId && !isForbiddenGuideTarget(option.targetId)) {
         schedulePointerClear();
+        setFloatingTip(option.responseText);
+        dispatch({ type: 'CLOSE_GUIDE' });
       }
       speakText(option.responseText);
     },
@@ -256,7 +279,6 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
       const fallback = getOfflineFallbackAnswer(state.screenId, '');
       handleNormalizedReply(requestId, fallback);
     } finally {
-      // Best-effort cleanup of temp audio clip if supported
       try {
         const fs = await import('expo-file-system');
         if (audioUri && 'deleteAsync' in fs && typeof fs.deleteAsync === 'function') {
@@ -279,6 +301,19 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
     userId,
   ]);
 
+  const cancelRecording = useCallback(async () => {
+    if (recordTimerRef.current) {
+      clearTimeout(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    dispatch({ type: 'STOP_RECORDING' });
+    try {
+      await recorder.stop();
+    } catch {
+      // ignore
+    }
+  }, [dispatch, recorder]);
+
   const handleToggleRecording = useCallback(async () => {
     if (state.status === 'recording') {
       await stopRecordingAndSend();
@@ -295,7 +330,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
           type: 'RECEIVE_RESPONSE',
           requestId,
           responseText:
-            'Necesito permiso de micrófono para escucharte. También puedes escribirme o usar las opciones rápidas.',
+            'Sin permiso de voz. Puedes escribir tu pregunta o elegir una opción de ayuda.',
           source: 'local',
         });
         return;
@@ -377,286 +412,377 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
     ? getTargetRect(state.activePointerTargetId)
     : null;
   const quickOptions = getLocalQuickOptions(state.screenId);
-  const bottomOffset = Math.max(insets.bottom, 12) + keyboardHeight;
+  const sheetTitle = SCREEN_GUIDE_TITLE[state.screenId] ?? '¿Qué necesitas?';
+  const bottomOffset = Math.max(insets.bottom, 10) + keyboardHeight;
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
       {/* Fullscreen visual pointer overlay — NEVER captures touches */}
-      <GuideCursorOverlay rect={activeRect} reduceMotion={reduceMotion} />
+      <GuideCursorOverlay
+        rect={activeRect}
+        reduceMotion={reduceMotion}
+        env={env}
+      />
 
-      {/* Expandable guide sheet */}
+      {/* Floating guide speech bubble matching ui.cjs `guide()` */}
+      {!state.isOpen && floatingTip ? (
+        <View
+          style={[
+            styles.floatingBubble,
+            {
+              bottom: bottomOffset + 104,
+              backgroundColor: palette.soft,
+            },
+          ]}
+          accessible
+          accessibilityRole="alert"
+        >
+          <Pressable
+            onPress={() => speakText(floatingTip)}
+            accessibilityRole="button"
+            accessibilityLabel="Leer indicación en voz alta"
+            hitSlop={8}
+            style={styles.bubbleIcon}
+          >
+            <LucideIcon name="Volume2" size={22} color={palette.ink} />
+          </Pressable>
+
+          <Text
+            style={[styles.bubbleText, { color: palette.ink }]}
+            maxFontSizeMultiplier={2}
+          >
+            {floatingTip}
+          </Text>
+
+          <Pressable
+            onPress={() => {
+              stopSpeech();
+              setFloatingTip(null);
+              dispatch({ type: 'CLEAR_POINTER' });
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Cerrar indicación"
+            hitSlop={10}
+            style={styles.bubbleClose}
+          >
+            <LucideIcon name="X" size={18} color={palette.ink} />
+          </Pressable>
+        </View>
+      ) : null}
+
+      {/* Expandable guide modal sheet matching views.cjs `¿Qué necesitas?` */}
       {state.isOpen && (
         <View
           style={[
             styles.sheetContainer,
             {
-              bottom: bottomOffset + 76,
-              backgroundColor: palette.surface,
-              borderColor: palette.border,
+              bottom: bottomOffset + 104,
+              backgroundColor: palette.bg,
+              borderColor: palette.line,
             },
           ]}
           accessibilityViewIsModal={false}
         >
           <View style={styles.sheetHeader}>
-            <Text style={[styles.sheetTitle, { color: palette.text }]}>Guía Amapola</Text>
-            <View style={styles.headerActions}>
-              <Pressable
-                onPress={() => {
-                  if (state.status === 'speaking') {
-                    stopSpeech();
-                  } else {
-                    setIsMuted((prev) => !prev);
-                  }
-                }}
-                style={[styles.smallBtn, { borderColor: palette.border }]}
-                accessibilityRole="button"
-                accessibilityLabel={isMuted ? 'Activar voz' : 'Silenciar voz'}
+            <Text
+              style={[styles.sheetTitle, { color: palette.ink }]}
+              accessibilityRole="header"
+              maxFontSizeMultiplier={2}
+            >
+              {state.status === 'recording' ? 'Te escucho' : sheetTitle}
+            </Text>
+
+            <Pressable
+              onPress={() => {
+                if (state.status === 'speaking') {
+                  stopSpeech();
+                } else {
+                  setIsMuted((prev) => !prev);
+                }
+              }}
+              style={[styles.voiceToggle, { backgroundColor: palette.light }]}
+              accessibilityRole="button"
+              accessibilityLabel={isMuted ? 'Activar voz' : 'Silenciar voz'}
+            >
+              <LucideIcon
+                name="Volume2"
+                size={20}
+                color={isMuted ? palette.line : palette.ink}
+              />
+            </Pressable>
+          </View>
+
+          {state.status === 'recording' ? (
+            /* Exact recording view matching views.cjs `voice` */
+            <View style={styles.recordingBody}>
+              <View style={styles.waveformRow}>
+                {WAVEFORM_BARS.map((h, idx) => (
+                  <View
+                    key={idx}
+                    style={[
+                      styles.waveBar,
+                      { height: h, backgroundColor: palette.accent },
+                    ]}
+                  />
+                ))}
+              </View>
+
+              <Text
+                style={[styles.recordingCaption, { color: palette.ink }]}
+                maxFontSizeMultiplier={2}
               >
-                <Text style={[styles.smallBtnText, { color: palette.text }]}>
-                  {state.status === 'speaking' ? 'Parar voz' : isMuted ? 'Sin voz' : 'Voz'}
+                Habla cuando quieras.
+              </Text>
+
+              <BigButton
+                label="Terminar de hablar"
+                onPress={() => void stopRecordingAndSend()}
+                env={env}
+                icon="Square"
+              />
+              <BigButton
+                label="Cancelar"
+                onPress={() => void cancelRecording()}
+                env={env}
+                variant="ghost"
+              />
+            </View>
+          ) : (
+            <ScrollView style={styles.sheetBody} keyboardShouldPersistTaps="handled">
+              {/* Up to 3 local quick options as ListRow with CircleHelp */}
+              <View style={styles.quickList}>
+                {quickOptions.map((opt, idx) => (
+                  <ListRow
+                    key={opt.id}
+                    title={opt.label}
+                    icon="CircleHelp"
+                    env={env}
+                    onPress={() => handleQuickOption(opt)}
+                    hideDivider={idx === quickOptions.length - 1}
+                  />
+                ))}
+              </View>
+
+              {/* Side-by-side outlined Hablar & Escribir buttons */}
+              <View style={styles.actionRow}>
+                <BigButton
+                  label="Hablar"
+                  onPress={() => void handleToggleRecording()}
+                  env={env}
+                  variant="secondary"
+                  icon="Mic"
+                  style={styles.halfBtn}
+                />
+                <BigButton
+                  label="Escribir"
+                  onPress={() => setShowTextInput((prev) => !prev)}
+                  env={env}
+                  variant="secondary"
+                  icon="PenLine"
+                  style={styles.halfBtn}
+                />
+              </View>
+
+              {/* Text input */}
+              {showTextInput && (
+                <View style={styles.inputRow}>
+                  <TextInput
+                    value={questionText}
+                    onChangeText={setQuestionText}
+                    placeholder="Escribe tu pregunta..."
+                    placeholderTextColor={palette.ink}
+                    style={[
+                      styles.textInput,
+                      {
+                        color: palette.ink,
+                        borderColor: palette.line,
+                        backgroundColor: palette.light,
+                      },
+                    ]}
+                    returnKeyType="send"
+                    onSubmitEditing={() => void handleAskText()}
+                  />
+                  <Pressable
+                    onPress={() => void handleAskText()}
+                    style={[styles.sendBtn, { backgroundColor: palette.cta }]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Pedir ayuda"
+                  >
+                    <Text style={styles.sendBtnText}>Ir</Text>
+                  </Pressable>
+                </View>
+              )}
+
+              {/* Status / Response */}
+              {state.status === 'thinking' && (
+                <Text style={[styles.statusText, { color: palette.ink }]}>
+                  Pensando…
                 </Text>
-              </Pressable>
-              <Pressable
+              )}
+
+              {state.responseText && (
+                <View
+                  style={[
+                    styles.responseBox,
+                    { backgroundColor: palette.soft },
+                  ]}
+                >
+                  <Text style={[styles.responseText, { color: palette.ink }]}>
+                    {state.responseText}
+                  </Text>
+                  {state.clarificationPrompt && (
+                    <Text
+                      style={[styles.clarificationText, { color: palette.accent }]}
+                    >
+                      {state.clarificationPrompt}
+                    </Text>
+                  )}
+                </View>
+              )}
+
+              {/* Pending fill confirmation card (Aplicar / Corregir / Descartar) */}
+              {state.pendingFill && (
+                <View
+                  style={[
+                    styles.fillCard,
+                    { backgroundColor: palette.light },
+                  ]}
+                >
+                  <Text style={[styles.fillTitle, { color: palette.ink }]}>
+                    Borrador: {state.pendingFill.field}
+                  </Text>
+                  {isEditingFill ? (
+                    <View style={styles.inputRow}>
+                      <TextInput
+                        value={editFillDraft}
+                        onChangeText={setEditFillDraft}
+                        style={[
+                          styles.textInput,
+                          {
+                            color: palette.ink,
+                            borderColor: palette.line,
+                            backgroundColor: palette.bg,
+                          },
+                        ]}
+                      />
+                      <Pressable
+                        onPress={handleConfirmEditFill}
+                        style={[styles.sendBtn, { backgroundColor: palette.cta }]}
+                        accessibilityRole="button"
+                      >
+                        <Text style={styles.sendBtnText}>OK</Text>
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <Text style={[styles.fillValue, { color: palette.ink }]}>
+                      {state.pendingFill.newValue}
+                    </Text>
+                  )}
+
+                  <View style={styles.fillActions}>
+                    <Pressable
+                      onPress={handleApplyPendingFill}
+                      style={[styles.fillBtn, { backgroundColor: palette.cta }]}
+                      accessibilityRole="button"
+                    >
+                      <Text style={[styles.fillBtnText, { color: '#ffffff' }]}>
+                        Aplicar
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={handleStartEditFill}
+                      style={[
+                        styles.fillBtn,
+                        {
+                          backgroundColor: palette.bg,
+                          borderColor: palette.cta,
+                          borderWidth: 1.5,
+                        },
+                      ]}
+                      accessibilityRole="button"
+                    >
+                      <Text style={[styles.fillBtnText, { color: palette.ink }]}>
+                        Corregir
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => dispatch({ type: 'DISCARD_PENDING_FILL' })}
+                      style={[
+                        styles.fillBtn,
+                        {
+                          backgroundColor: palette.soft,
+                          borderColor: palette.accent,
+                          borderWidth: 1.5,
+                        },
+                      ]}
+                      accessibilityRole="button"
+                    >
+                      <Text style={[styles.fillBtnText, { color: palette.accent }]}>
+                        Descartar
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+              )}
+
+              {/* Undo (Deshacer) for last applied fill */}
+              {state.lastAppliedFill && (
+                <BigButton
+                  label={`Deshacer (${state.lastAppliedFill.field})`}
+                  onPress={handleUndoLastFill}
+                  env={env}
+                  variant="secondary"
+                  style={styles.undoBtn}
+                />
+              )}
+
+              {/* Ghost Cerrar button */}
+              <BigButton
+                label="Cerrar"
                 onPress={() => {
                   stopSpeech();
                   dispatch({ type: 'CLOSE_GUIDE' });
                 }}
-                style={[styles.smallBtn, { borderColor: palette.border }]}
-                accessibilityRole="button"
-                accessibilityLabel="Cerrar guía Amapola"
-              >
-                <Text style={[styles.smallBtnText, { color: palette.text }]}>Cerrar</Text>
-              </Pressable>
-            </View>
-          </View>
-
-          <ScrollView style={styles.sheetBody} keyboardShouldPersistTaps="handled">
-            {/* Up to 3 local quick options for current screen */}
-            <View style={styles.quickList}>
-              {quickOptions.map((opt) => (
-                <Pressable
-                  key={opt.id}
-                  onPress={() => handleQuickOption(opt)}
-                  style={[
-                    styles.quickOptionBtn,
-                    { backgroundColor: palette.surfaceAlt, borderColor: palette.border },
-                  ]}
-                  accessibilityRole="button"
-                >
-                  <Text style={[styles.quickOptionText, { color: palette.text }]}>
-                    {opt.label}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-
-            {/* Primary Hablar (<=15s) & Escribir buttons */}
-            <View style={styles.actionRow}>
-              <Pressable
-                onPress={() => void handleToggleRecording()}
-                style={[
-                  styles.actionBtn,
-                  {
-                    backgroundColor:
-                      state.status === 'recording' ? palette.danger : palette.primary,
-                  },
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  state.status === 'recording' ? 'Detener grabación' : 'Hablar con la guía'
-                }
-              >
-                <Text style={[styles.actionBtnText, { color: palette.primaryText }]}>
-                  {state.status === 'recording' ? 'Detener (15s)' : 'Hablar'}
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => setShowTextInput((prev) => !prev)}
-                style={[
-                  styles.actionBtn,
-                  {
-                    backgroundColor: palette.surfaceAlt,
-                    borderWidth: 1,
-                    borderColor: palette.border,
-                  },
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel="Escribir pregunta a la guía"
-              >
-                <Text style={[styles.actionBtnText, { color: palette.text }]}>Escribir</Text>
-              </Pressable>
-            </View>
-
-            {/* Text input */}
-            {showTextInput && (
-              <View style={styles.inputRow}>
-                <TextInput
-                  value={questionText}
-                  onChangeText={setQuestionText}
-                  placeholder="Escribe tu pregunta..."
-                  placeholderTextColor={palette.textMuted}
-                  style={[
-                    styles.textInput,
-                    {
-                      color: palette.text,
-                      borderColor: palette.border,
-                      backgroundColor: palette.bg,
-                    },
-                  ]}
-                  returnKeyType="send"
-                  onSubmitEditing={() => void handleAskText()}
-                />
-                <Pressable
-                  onPress={() => void handleAskText()}
-                  style={[styles.sendBtn, { backgroundColor: palette.primary }]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Enviar pregunta"
-                >
-                  <Text style={[styles.sendBtnText, { color: palette.primaryText }]}>Ir</Text>
-                </Pressable>
-              </View>
-            )}
-
-            {/* Status / Response */}
-            {state.status === 'thinking' && (
-              <Text style={[styles.statusText, { color: palette.textMuted }]}>
-                Pensando...
-              </Text>
-            )}
-
-            {state.responseText && (
-              <View
-                style={[
-                  styles.responseBox,
-                  { backgroundColor: palette.bg, borderColor: palette.border },
-                ]}
-              >
-                <Text style={[styles.responseText, { color: palette.text }]}>
-                  {state.responseText}
-                </Text>
-                {state.clarificationPrompt && (
-                  <Text style={[styles.clarificationText, { color: palette.accent }]}>
-                    {state.clarificationPrompt}
-                  </Text>
-                )}
-              </View>
-            )}
-
-            {/* Pending fill confirmation card (Aplicar / Corregir / Descartar) */}
-            {state.pendingFill && (
-              <View
-                style={[
-                  styles.fillCard,
-                  { backgroundColor: palette.surfaceAlt, borderColor: palette.border },
-                ]}
-              >
-                <Text style={[styles.fillTitle, { color: palette.text }]}>
-                  Completar campo: {state.pendingFill.field}
-                </Text>
-                {isEditingFill ? (
-                  <View style={styles.inputRow}>
-                    <TextInput
-                      value={editFillDraft}
-                      onChangeText={setEditFillDraft}
-                      style={[
-                        styles.textInput,
-                        {
-                          color: palette.text,
-                          borderColor: palette.border,
-                          backgroundColor: palette.surface,
-                        },
-                      ]}
-                    />
-                    <Pressable
-                      onPress={handleConfirmEditFill}
-                      style={[styles.sendBtn, { backgroundColor: palette.primary }]}
-                      accessibilityRole="button"
-                    >
-                      <Text style={[styles.sendBtnText, { color: palette.primaryText }]}>
-                        OK
-                      </Text>
-                    </Pressable>
-                  </View>
-                ) : (
-                  <Text style={[styles.fillValue, { color: palette.primary }]}>
-                    {state.pendingFill.newValue}
-                  </Text>
-                )}
-
-                <View style={styles.fillActions}>
-                  <Pressable
-                    onPress={handleApplyPendingFill}
-                    style={[styles.fillBtn, { backgroundColor: palette.primary }]}
-                    accessibilityRole="button"
-                  >
-                    <Text style={[styles.fillBtnText, { color: palette.primaryText }]}>
-                      Aplicar
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={handleStartEditFill}
-                    style={[
-                      styles.fillBtn,
-                      { backgroundColor: palette.surface, borderColor: palette.border, borderWidth: 1 },
-                    ]}
-                    accessibilityRole="button"
-                  >
-                    <Text style={[styles.fillBtnText, { color: palette.text }]}>Corregir</Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => dispatch({ type: 'DISCARD_PENDING_FILL' })}
-                    style={[
-                      styles.fillBtn,
-                      { backgroundColor: palette.dangerBg, borderColor: palette.danger, borderWidth: 1 },
-                    ]}
-                    accessibilityRole="button"
-                  >
-                    <Text style={[styles.fillBtnText, { color: palette.danger }]}>Descartar</Text>
-                  </Pressable>
-                </View>
-              </View>
-            )}
-
-            {/* Undo (Deshacer) for last applied fill */}
-            {state.lastAppliedFill && (
-              <Pressable
-                onPress={handleUndoLastFill}
-                style={[
-                  styles.undoBtn,
-                  { borderColor: palette.border, backgroundColor: palette.surface },
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel="Deshacer último campo completado"
-              >
-                <Text style={[styles.undoBtnText, { color: palette.text }]}>
-                  Deshacer ({state.lastAppliedFill.field})
-                </Text>
-              </Pressable>
-            )}
-          </ScrollView>
+                env={env}
+                variant="ghost"
+              />
+            </ScrollView>
+          )}
         </View>
       )}
 
-      {/* Centered bottom Poppy Flower button (>= 56x56 dp) */}
+      {/* Centered bottom circular poppy badge matching ui.cjs (68x68 circle + "Guía") */}
       <View
         style={[styles.flowerAnchor, { bottom: bottomOffset }]}
         pointerEvents="box-none"
       >
         <Pressable
-          onPress={() => dispatch({ type: 'TOGGLE_GUIDE' })}
-          style={[
-            styles.flowerButton,
-            {
-              backgroundColor: palette.surface,
-              borderColor: palette.primary,
-            },
-          ]}
+          onPress={() => {
+            setFloatingTip(null);
+            dispatch({ type: 'TOGGLE_GUIDE' });
+          }}
           accessibilityRole="button"
-          accessibilityLabel="Abrir guía Amapola"
+          accessibilityLabel="Guía Amapola"
           accessibilityState={{ expanded: state.isOpen }}
+          style={styles.flowerPressable}
         >
-          <PoppyIcon size={36} />
+          <View
+            style={[
+              styles.flowerCircle,
+              {
+                backgroundColor: palette.light,
+                borderColor: palette.line,
+              },
+            ]}
+          >
+            <PoppyIcon env={env} size={46} />
+          </View>
+          <Text
+            style={[styles.flowerLabel, { color: palette.ink }]}
+            maxFontSizeMultiplier={1.5}
+          >
+            Guía
+          </Text>
         </Pressable>
       </View>
     </View>
@@ -670,32 +796,77 @@ const styles = StyleSheet.create({
     right: 0,
     alignItems: 'center',
   },
-  flowerButton: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    borderWidth: 2.5,
+  flowerPressable: {
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 4,
+  },
+  flowerCircle: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.14,
+    shadowRadius: 4,
+  },
+  flowerLabel: {
+    fontFamily: FONTS.sans,
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  floatingBubble: {
+    position: 'absolute',
+    left: 20,
+    right: 20,
+    minHeight: 74,
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
     elevation: 6,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.2,
-    shadowRadius: 5,
+    shadowOpacity: 0.14,
+    shadowRadius: 6,
+  },
+  bubbleIcon: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bubbleText: {
+    flex: 1,
+    fontFamily: FONTS.sans,
+    fontSize: 16,
+    lineHeight: 22,
+  },
+  bubbleClose: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   sheetContainer: {
     position: 'absolute',
-    left: 14,
-    right: 14,
-    maxHeight: 420,
-    borderRadius: LAYOUT.cardRadius,
+    left: 16,
+    right: 16,
+    maxHeight: 480,
+    borderRadius: 22,
     borderWidth: 1.5,
-    padding: 14,
+    padding: 18,
     elevation: 8,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.18,
-    shadowRadius: 8,
+    shadowOpacity: 0.16,
+    shadowRadius: 10,
   },
   sheetHeader: {
     flexDirection: 'row',
@@ -704,60 +875,52 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   sheetTitle: {
-    fontSize: TYPOGRAPHY.bodyLarge,
+    fontFamily: FONTS.serif,
+    fontSize: 25,
     fontWeight: '700',
   },
-  headerActions: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  smallBtn: {
-    minHeight: 40,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    borderWidth: 1,
+  voiceToggle: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  smallBtnText: {
-    fontSize: 15,
-    fontWeight: '600',
   },
   sheetBody: {
     flexGrow: 0,
   },
   quickList: {
-    gap: 8,
-    marginBottom: 12,
-  },
-  quickOptionBtn: {
-    minHeight: LAYOUT.minTouchTarget,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    justifyContent: 'center',
-  },
-  quickOptionText: {
-    fontSize: TYPOGRAPHY.body,
-    fontWeight: '600',
+    marginBottom: 14,
   },
   actionRow: {
     flexDirection: 'row',
     gap: 10,
     marginBottom: 10,
   },
-  actionBtn: {
+  halfBtn: {
     flex: 1,
-    minHeight: LAYOUT.minTouchTarget,
-    borderRadius: LAYOUT.buttonRadius,
+  },
+  recordingBody: {
+    alignItems: 'center',
+    gap: 14,
+    paddingVertical: 10,
+  },
+  waveformRow: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 12,
+    height: 84,
+    gap: 4,
   },
-  actionBtnText: {
-    fontSize: TYPOGRAPHY.body,
-    fontWeight: '700',
+  waveBar: {
+    width: 5,
+    borderRadius: 2.5,
+  },
+  recordingCaption: {
+    fontFamily: FONTS.sans,
+    fontSize: 19,
+    textAlign: 'center',
+    marginBottom: 4,
   },
   inputRow: {
     flexDirection: 'row',
@@ -766,59 +929,64 @@ const styles = StyleSheet.create({
   },
   textInput: {
     flex: 1,
-    minHeight: LAYOUT.minTouchTarget,
+    minHeight: 52,
     borderWidth: 1.5,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    fontSize: TYPOGRAPHY.body,
+    borderRadius: 13,
+    paddingHorizontal: 14,
+    fontFamily: FONTS.sans,
+    fontSize: 18,
   },
   sendBtn: {
     minWidth: 56,
-    minHeight: LAYOUT.minTouchTarget,
-    borderRadius: 12,
+    minHeight: 52,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 14,
   },
   sendBtnText: {
-    fontSize: TYPOGRAPHY.body,
+    fontFamily: FONTS.serif,
+    fontSize: 18,
     fontWeight: '700',
+    color: '#ffffff',
   },
   statusText: {
-    fontSize: TYPOGRAPHY.body,
+    fontFamily: FONTS.sans,
+    fontSize: 18,
     fontStyle: 'italic',
     marginBottom: 8,
   },
   responseBox: {
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
+    borderRadius: 16,
+    padding: 14,
     marginBottom: 10,
+    gap: 6,
   },
   responseText: {
-    fontSize: TYPOGRAPHY.body,
-    lineHeight: 25,
+    fontFamily: FONTS.sans,
+    fontSize: 17,
+    lineHeight: 24,
   },
   clarificationText: {
-    fontSize: TYPOGRAPHY.body,
-    fontWeight: '700',
-    marginTop: 6,
-  },
-  fillCard: {
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 10,
-  },
-  fillTitle: {
+    fontFamily: FONTS.sans,
     fontSize: 16,
     fontWeight: '700',
-    marginBottom: 4,
+  },
+  fillCard: {
+    borderRadius: 18,
+    padding: 14,
+    marginBottom: 10,
+    gap: 10,
+  },
+  fillTitle: {
+    fontFamily: FONTS.serif,
+    fontSize: 18,
+    fontWeight: '700',
   },
   fillValue: {
-    fontSize: TYPOGRAPHY.heading,
-    fontWeight: '800',
-    marginBottom: 10,
+    fontFamily: FONTS.serif,
+    fontSize: 22,
+    fontWeight: '700',
   },
   fillActions: {
     flexDirection: 'row',
@@ -826,26 +994,18 @@ const styles = StyleSheet.create({
   },
   fillBtn: {
     flex: 1,
-    minHeight: 48,
-    borderRadius: 10,
+    minHeight: 46,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 8,
   },
   fillBtnText: {
-    fontSize: 15,
+    fontFamily: FONTS.serif,
+    fontSize: 16,
     fontWeight: '700',
   },
   undoBtn: {
-    minHeight: 48,
-    borderRadius: 10,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
     marginBottom: 6,
-  },
-  undoBtnText: {
-    fontSize: 16,
-    fontWeight: '700',
   },
 });
