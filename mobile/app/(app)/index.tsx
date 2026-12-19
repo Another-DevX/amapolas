@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Linking,
   Modal,
   Pressable,
+  Share,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useSession } from '@/auth/SessionContext';
 import { AmountText } from '@/components/AmountText';
@@ -15,7 +18,7 @@ import { PoppyFlowerSvg, PoppyPlantSvg } from '@/components/BotanicalArt';
 import { ListRow } from '@/components/ListRow';
 import { LucideIcon } from '@/components/LucideIcon';
 import { ScreenShell } from '@/components/ScreenShell';
-import { GuideTarget, useFlowerGuide } from '@/guide';
+import { CheckpointHelpButton, GuideTarget, useFlowerGuide } from '@/guide';
 import { useAccountSummary } from '@/hooks/useAmapolasApi';
 import { FONTS, getPalette } from '@/theme/tokens';
 
@@ -26,8 +29,9 @@ function truncateAddress(addr: string): string {
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { session, env, signOut } = useSession();
-  const { registerScreen, openGuide } = useFlowerGuide();
+  const queryClient = useQueryClient();
+  const { session, env, signOut, switchEnv, resetFlow } = useSession();
+  const { registerScreen, openGuide, startPracticeTour } = useFlowerGuide();
   const palette = getPalette(env);
 
   const [balanceHidden, setBalanceHidden] = useState(false);
@@ -56,8 +60,20 @@ export default function HomeScreen() {
     router.replace('/(auth)/login');
   };
 
+  const handleResetFlow = async () => {
+    setMenuOpen(false);
+    await resetFlow();
+    queryClient.clear();
+    router.replace('/(auth)/login');
+  };
+
   const publicKey =
     summary?.stellarPublicKey || session?.stellarPublicKey || 'G...';
+  const explorerAccountUrl =
+    summary?.explorerAccountUrl ||
+    (publicKey.startsWith('G')
+      ? `https://stellar.expert/explorer/testnet/account/${publicKey}`
+      : null);
 
   return (
     <ScreenShell hideHeader env={env}>
@@ -74,16 +90,19 @@ export default function HomeScreen() {
           </Text>
         </View>
 
-        <Pressable
-          onPress={() => setMenuOpen(true)}
-          accessibilityRole="button"
-          accessibilityLabel="Mi billetera"
-          hitSlop={10}
-          style={styles.bellBtn}
-          testID="home-menu-btn"
-        >
-          <LucideIcon name="Bell" size={26} color={palette.ink} />
-        </Pressable>
+        <View style={styles.brandActions}>
+          <CheckpointHelpButton checkpoint="home" />
+          <Pressable
+            onPress={() => setMenuOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Mi billetera"
+            hitSlop={10}
+            style={styles.bellBtn}
+            testID="home-menu-btn"
+          >
+            <LucideIcon name="Bell" size={26} color={palette.ink} />
+          </Pressable>
+        </View>
       </View>
 
       {/* Hero Balance Card matching Amapolas-A37/ui.cjs home() */}
@@ -235,7 +254,74 @@ export default function HomeScreen() {
           env={env}
           reserveFlowerSpace={false}
         >
+          <View style={[styles.addressBox, { backgroundColor: palette.light }]}>
+            <View style={styles.walletStatusRow}>
+              <Text
+                style={[styles.addressTitle, { color: palette.ink }]}
+                maxFontSizeMultiplier={2}
+              >
+                {summary?.horizonSynced
+                  ? 'Stellar Testnet · En línea'
+                  : 'Stellar Testnet'}
+              </Text>
+              {summary?.xlmBalance ? (
+                <Text style={[styles.xlmPill, { color: palette.accent }]}>
+                  {Number(summary.xlmBalance).toFixed(2)} XLM
+                </Text>
+              ) : null}
+            </View>
+
+            <Pressable
+              onPress={() => void Share.share({ message: publicKey })}
+              accessibilityRole="button"
+              accessibilityLabel="Compartir dirección Stellar"
+            >
+              <Text
+                style={[styles.addressValue, { color: palette.ink }]}
+                maxFontSizeMultiplier={2}
+              >
+                {truncateAddress(publicKey)}
+              </Text>
+            </Pressable>
+
+            {explorerAccountUrl ? (
+              <Pressable
+                onPress={() => void Linking.openURL(explorerAccountUrl)}
+                accessibilityRole="link"
+                style={styles.explorerLink}
+              >
+                <Text style={[styles.explorerLinkText, { color: palette.cta }]}>
+                  Ver cuenta en Stellar Expert ↗
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+
           <View style={styles.menuList}>
+            <ListRow
+              title="Modo Práctica Guiado"
+              subtitle="Recorrido con voz sin dinero real"
+              icon="CircleHelp"
+              env={env}
+              onPress={() => {
+                setMenuOpen(false);
+                void switchEnv('practica');
+                startPracticeTour('home');
+              }}
+            />
+            <ListRow
+              title="Modo de pantalla"
+              subtitle={
+                env === 'practica'
+                  ? 'Práctica (Morado) · Toca para Real'
+                  : 'Real · Revisión (Verde) · Toca para Práctica'
+              }
+              icon="RefreshCw"
+              env={env}
+              onPress={() => {
+                void switchEnv(env === 'practica' ? 'real' : 'practica');
+              }}
+            />
             <ListRow
               title="Preferencias de guía"
               icon="Settings"
@@ -255,27 +341,19 @@ export default function HomeScreen() {
               }}
             />
             <ListRow
+              title="Reiniciar flujo"
+              subtitle="Volver al inicio del piloto"
+              icon="RefreshCw"
+              env={env}
+              onPress={() => void handleResetFlow()}
+            />
+            <ListRow
               title="Cerrar sesión"
               icon="LogOut"
               env={env}
               onPress={handleLogout}
               testID="home-action-logout"
             />
-          </View>
-
-          <View style={[styles.addressBox, { backgroundColor: palette.light }]}>
-            <Text
-              style={[styles.addressTitle, { color: palette.ink }]}
-              maxFontSizeMultiplier={2}
-            >
-              Dirección Stellar ({env === 'practica' ? 'Testnet' : 'Mainnet'})
-            </Text>
-            <Text
-              style={[styles.addressValue, { color: palette.ink }]}
-              maxFontSizeMultiplier={2}
-            >
-              {truncateAddress(publicKey)}
-            </Text>
           </View>
         </ScreenShell>
       </Modal>
@@ -300,10 +378,15 @@ const styles = StyleSheet.create({
     fontSize: 31,
     fontWeight: '700',
   },
+  brandActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   bellBtn: {
-    width: 48,
-    height: 48,
-    alignItems: 'flex-end',
+    width: 44,
+    height: 44,
+    alignItems: 'center',
     justifyContent: 'center',
   },
   heroCard: {
@@ -373,8 +456,27 @@ const styles = StyleSheet.create({
   addressBox: {
     borderRadius: 15,
     padding: 16,
-    gap: 4,
-    marginTop: 16,
+    gap: 6,
+    marginTop: 4,
+  },
+  walletStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  xlmPill: {
+    fontFamily: FONTS.sans,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  explorerLink: {
+    marginTop: 4,
+    paddingVertical: 4,
+  },
+  explorerLinkText: {
+    fontFamily: FONTS.serif,
+    fontSize: 16,
+    fontWeight: '700',
   },
   addressTitle: {
     fontFamily: FONTS.sans,

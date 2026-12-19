@@ -47,10 +47,42 @@ export const GuideCursorOverlay: React.FC<GuideCursorOverlayProps> = ({
   accentColor,
 }) => {
   const pulseAnim = useRef(new Animated.Value(0)).current;
+  const cursorX = useRef(new Animated.Value(0)).current;
+  const cursorY = useRef(new Animated.Value(0)).current;
+  const hasPositionedRef = useRef(false);
   const resolvedAccent = accentColor ?? getPalette(env).accent;
 
   useEffect(() => {
-    if (!rect || reduceMotion) {
+    if (!rect) {
+      hasPositionedRef.current = false;
+      return;
+    }
+
+    const targetX = Math.max(0, rect.x + rect.width - 18);
+    const targetY = Math.max(0, rect.y + rect.height - 14);
+
+    if (reduceMotion || !hasPositionedRef.current) {
+      cursorX.setValue(targetX);
+      cursorY.setValue(targetY);
+      hasPositionedRef.current = true;
+    } else {
+      Animated.parallel([
+        Animated.spring(cursorX, {
+          toValue: targetX,
+          useNativeDriver: true,
+          damping: 18,
+          stiffness: 170,
+        }),
+        Animated.spring(cursorY, {
+          toValue: targetY,
+          useNativeDriver: true,
+          damping: 18,
+          stiffness: 170,
+        }),
+      ]).start();
+    }
+
+    if (reduceMotion) {
       pulseAnim.setValue(1);
       return;
     }
@@ -73,7 +105,7 @@ export const GuideCursorOverlay: React.FC<GuideCursorOverlayProps> = ({
     return () => {
       anim.stop();
     };
-  }, [rect, reduceMotion, pulseAnim]);
+  }, [rect, reduceMotion, pulseAnim, cursorX, cursorY]);
 
   if (!rect) {
     return null;
@@ -148,16 +180,13 @@ export const GuideCursorOverlay: React.FC<GuideCursorOverlayProps> = ({
         pointerEvents="none"
         style={[
           styles.cursorWrap,
-          cursorStyle,
           {
+            left: 0,
+            top: 0,
             opacity: pulseAnim,
             transform: [
-              {
-                translateY: pulseAnim.interpolate({
-                  inputRange: [0.2, 1],
-                  outputRange: [8, 0],
-                }),
-              },
+              { translateX: cursorX },
+              { translateY: cursorY },
             ],
           },
         ]}

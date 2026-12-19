@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AccountSummary,
   Charge,
+  Contact,
   LedgerEvent,
   MockRampOrder,
   MockRampQuote,
@@ -16,7 +17,21 @@ export const QUERY_KEYS = {
   charge: (id: string) => ['charge', id] as const,
   pockets: ['pockets'] as const,
   ledger: ['ledger'] as const,
+  contacts: ['contacts'] as const,
 };
+
+export function useContacts() {
+  const { apiClient, session } = useSession();
+  return useQuery<Contact[]>({
+    queryKey: [...QUERY_KEYS.contacts, session?.userId, session?.env],
+    queryFn: () => {
+      if (!apiClient) throw new Error('Sesión no iniciada');
+      return apiClient.getContacts();
+    },
+    enabled: Boolean(apiClient && session),
+    staleTime: 60_000,
+  });
+}
 
 export function useAccountSummary() {
   const { apiClient, session } = useSession();

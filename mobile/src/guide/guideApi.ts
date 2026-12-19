@@ -128,12 +128,18 @@ export interface AskGuideAudioParams {
 
 export async function askGuideAudio(params: AskGuideAudioParams): Promise<NormalizedGuideReply> {
   const baseUrl = (params.baseUrl || getDefaultApiBaseUrl()).replace(/\/$/, '');
+  const normalizedUri = params.audioUri.startsWith('/')
+    ? `file://${params.audioUri}`
+    : params.audioUri;
+
   const formData = new FormData();
   formData.append('screen', params.screenId);
+  formData.append('allowedTargets', JSON.stringify(params.allowedTargets));
+  formData.append('allowedFields', JSON.stringify(params.allowedFields));
   formData.append('audio', {
-    uri: params.audioUri,
-    name: 'guide-clip.m4a',
-    type: 'audio/m4a',
+    uri: normalizedUri,
+    name: 'clip.m4a',
+    type: 'audio/mp4',
   } as unknown as Blob);
 
   const headers: Record<string, string> = {

@@ -20,6 +20,7 @@ export interface ScreenShellProps {
   subtitle?: string;
   env?: EnvMode;
   onBack?: () => void;
+  rightAction?: React.ReactNode;
   hideHeader?: boolean;
   scrollable?: boolean;
   reserveFlowerSpace?: boolean;
@@ -41,6 +42,7 @@ export function ScreenShell({
   subtitle,
   env: envOverride,
   onBack,
+  rightAction,
   hideHeader = false,
   scrollable = true,
   reserveFlowerSpace = true,
@@ -87,7 +89,11 @@ export function ScreenShell({
             {title}
           </Text>
 
-          <View style={styles.backPlaceholder} />
+          {rightAction ? (
+            <View style={styles.rightActionSlot}>{rightAction}</View>
+          ) : (
+            <View style={styles.backPlaceholder} />
+          )}
         </View>
 
         {subtitle ? (
@@ -200,6 +206,12 @@ const styles = StyleSheet.create({
   backPlaceholder: {
     width: 48,
     height: 48,
+  },
+  rightActionSlot: {
+    minWidth: 48,
+    height: 48,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
   },
   title: {
     flex: 1,

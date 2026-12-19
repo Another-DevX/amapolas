@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { LedgerEvent } from '@/api/types';
 import { useSession } from '@/auth/SessionContext';
@@ -8,7 +8,7 @@ import { ListRow } from '@/components/ListRow';
 import { type IconName } from '@/components/LucideIcon';
 import { ScreenShell } from '@/components/ScreenShell';
 import { SummaryCard } from '@/components/SummaryCard';
-import { GuideTarget, useFlowerGuide } from '@/guide';
+import { CheckpointHelpButton, GuideTarget, useFlowerGuide } from '@/guide';
 import { useLedger } from '@/hooks/useAmapolasApi';
 import { FONTS, getPalette } from '@/theme/tokens';
 import { formatPesos, formatReceiptExport } from '@/utils/format';
@@ -192,6 +192,19 @@ export default function HistoryScreen() {
               env={selected.env}
               variant="secondary"
             />
+            {selected.txHash ? (
+              <BigButton
+                label="Ver en Stellar Expert ↗"
+                onPress={() =>
+                  void Linking.openURL(
+                    selected.explorerUrl ||
+                      `https://stellar.expert/explorer/testnet/tx/${selected.txHash}`,
+                  )
+                }
+                env={selected.env}
+                variant="ghost"
+              />
+            ) : null}
           </View>
         </View>
       </ScreenShell>
@@ -199,7 +212,12 @@ export default function HistoryScreen() {
   }
 
   return (
-    <ScreenShell title="Movimientos" onBack={() => router.back()} env={env}>
+    <ScreenShell
+      title="Movimientos"
+      onBack={() => router.back()}
+      rightAction={<CheckpointHelpButton checkpoint="history" />}
+      env={env}
+    >
       <GuideTarget targetId="history_filters">
         <View style={styles.filterWrap}>
           {FILTERS.map((f) => {

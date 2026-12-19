@@ -6,7 +6,7 @@ import { FlowerGuideOverlay, FlowerGuideProvider } from '@/guide';
 import { getPalette } from '@/theme/tokens';
 
 export default function AppGroupLayout() {
-  const { session, isLoading, env } = useSession();
+  const { session, isLoading, env, switchEnv } = useSession();
   const palette = getPalette(env);
 
   if (isLoading) {
@@ -30,7 +30,11 @@ export default function AppGroupLayout() {
             animation: 'slide_from_right',
           }}
         />
-        <FlowerGuideOverlay env={session.env} userId={session.userId} />
+        <FlowerGuideOverlay
+          env={session.env}
+          userId={session.userId}
+          onSwitchEnv={(nextEnv) => void switchEnv(nextEnv)}
+        />
       </View>
     </FlowerGuideProvider>
   );

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { TransferBuildResponse, TransferSubmitResponse } from '@/api/types';
 import { useSession } from '@/auth/SessionContext';
@@ -12,16 +12,18 @@ import { LucideIcon } from '@/components/LucideIcon';
 import { ScreenShell } from '@/components/ScreenShell';
 import { StateView } from '@/components/StateView';
 import { SummaryCard } from '@/components/SummaryCard';
-import { GuideTarget, useFlowerGuide } from '@/guide';
+import { CheckpointHelpButton, GuideTarget, useFlowerGuide } from '@/guide';
 import {
   useAccountSummary,
   useBuildTransfer,
+  useContacts,
   useRecoverTransfer,
   useSubmitTransfer,
 } from '@/hooks/useAmapolasApi';
 import { verifyTransferXdr, XdrVerificationResult } from '@/stellar/xdrVerifier';
 import { FONTS, getPalette } from '@/theme/tokens';
 import { formatPesos, formatReceiptExport } from '@/utils/format';
+import { hapticSuccess } from '@/utils/haptics';
 
 interface Contact {
   id: string;
@@ -65,7 +67,21 @@ export default function SendScreen() {
   const { registerScreen, registerFieldHandler } = useFlowerGuide();
 
   const summary = useAccountSummary();
+  const contactsQuery = useContacts();
   const availableCents = summary.data?.availableBalanceCents ?? 0;
+
+  const contacts = useMemo<Contact[]>(() => {
+    const remote = contactsQuery.data;
+    if (!remote || remote.length === 0) return CONTACTS;
+    return remote
+      .map((c, idx) => ({
+        id: c.id || `remote-${idx}`,
+        name: c.name,
+        shortCode: c.code || c.name.slice(0, 2).toUpperCase(),
+        address: c.destination || c.stellarPublicKey || c.address || '',
+      }))
+      .filter((c) => c.address.startsWith('G'));
+  }, [contactsQuery.data]);
 
   const [step, setStep] = useState<SendStep>('recipient');
   const [searchQuery, setSearchQuery] = useState('');
@@ -93,13 +109,13 @@ export default function SendScreen() {
 
   const filteredContacts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return CONTACTS;
-    return CONTACTS.filter(
+    if (!q) return contacts;
+    return contacts.filter(
       (c) =>
         c.name.toLowerCase().includes(q) ||
         c.shortCode.toLowerCase().includes(q),
     );
-  }, [searchQuery]);
+  }, [contacts, searchQuery]);
 
   useEffect(() => {
     // NEVER register confirm or sign buttons as guide targets
@@ -222,6 +238,7 @@ export default function SendScreen() {
         signedXdr,
       });
       if (res.status === 'CONFIRMED') {
+        hapticSuccess();
         setSubmitted(res);
         setStep('receipt');
       } else {
@@ -242,6 +259,7 @@ export default function SendScreen() {
     try {
       const res = await recoverTransfer.mutateAsync({ idempotencyKey });
       if (res.status === 'CONFIRMED') {
+        hapticSuccess();
         setSubmitted(res);
         setStep('receipt');
       } else {
@@ -272,13 +290,26 @@ export default function SendScreen() {
 
   // Step 5: CONFIRMED
   if (step === 'receipt' && builtTx && submitted && recipient) {
+    const txHash = submitted.txHash || null;
+    const explorerUrl =
+      submitted.explorerUrl ||
+      (txHash ? `https://stellar.expert/explorer/testnet/tx/${txHash}` : null);
+    const shortHash =
+      txHash && txHash.length > 14
+        ? `${txHash.slice(0, 8)}…${txHash.slice(-6)}`
+        : txHash;
+
     return (
       <ScreenShell hideHeader env={env}>
         <StateView
           icon="Check"
           title="Envío completado"
           amount={formatPesos(builtTx.amountCents)}
-          message={`Para ${recipient.name}`}
+          message={
+            shortHash
+              ? `Para ${recipient.name}|Tx: ${shortHash}`
+              : `Para ${recipient.name}`
+          }
           primaryLabel="Listo"
           onPrimary={() => router.replace('/(app)')}
           secondaryLabel="Compartir recibo"
@@ -287,6 +318,14 @@ export default function SendScreen() {
           env={env}
           testID="send-confirmed-receipt"
         />
+        {explorerUrl ? (
+          <BigButton
+            label="Ver en Stellar Expert ↗"
+            onPress={() => void Linking.openURL(explorerUrl)}
+            env={env}
+            variant="ghost"
+          />
+        ) : null}
       </ScreenShell>
     );
   }
@@ -503,7 +542,12 @@ export default function SendScreen() {
 
   // Step 1: Recipient Selection
   return (
-    <ScreenShell title="Enviar" onBack={() => router.back()} env={env}>
+    <ScreenShell
+      title="Enviar"
+      onBack={() => router.back()}
+      rightAction={<CheckpointHelpButton checkpoint="send" />}
+      env={env}
+    >
       <Text
         style={[styles.questionTitle, { color: palette.ink }]}
         maxFontSizeMultiplier={2}

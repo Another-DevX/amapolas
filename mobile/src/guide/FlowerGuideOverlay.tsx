@@ -10,12 +10,13 @@ import {
   View,
 } from 'react-native';
 import { AudioModule, RecordingPresets, useAudioRecorder } from 'expo-audio';
-import * as Speech from 'expo-speech';
+import { File } from 'expo-file-system';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BigButton } from '../components/BigButton';
 import { ListRow } from '../components/ListRow';
 import { LucideIcon } from '../components/LucideIcon';
 import { FONTS, getPalette, type EnvMode } from '../theme/tokens';
+import { hapticLight } from '../utils/haptics';
 import { useFlowerGuideInternal } from './FlowerGuideContext';
 import { askGuideAudio, askGuideText } from './guideApi';
 import { GuideCursorOverlay } from './GuideCursorOverlay';
@@ -25,7 +26,9 @@ import {
   SCREEN_GUIDE_TITLE,
   type LocalQuickOption,
 } from './localScripts';
+import { speakWithNeuralTts, stopNeuralTts } from './neuralTts';
 import { PoppyIcon } from './PoppyIcon';
+import { screenIdToCheckpoint } from './practiceTours';
 import { isForbiddenGuideTarget } from './safety';
 import type { NormalizedGuideReply, PendingFill } from './types';
 
@@ -43,12 +46,14 @@ export interface FlowerGuideOverlayProps {
   env?: EnvMode;
   userId?: string;
   apiBaseUrl?: string;
+  onSwitchEnv?: (nextEnv: EnvMode) => void;
 }
 
 export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
-  env = 'practica',
+  env = 'real',
   userId,
   apiBaseUrl,
+  onSwitchEnv,
 }) => {
   const {
     state,
@@ -58,6 +63,10 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
     getFieldHandler,
     schedulePointerClear,
     nextRequestId,
+    practiceTour,
+    startPracticeTour,
+    nextPracticeStep,
+    exitPracticeTour,
   } = useFlowerGuideInternal();
 
   const insets = useSafeAreaInsets();
@@ -71,6 +80,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
   const [editFillDraft, setEditFillDraft] = useState('');
   const [isMuted, setIsMuted] = useState(false);
   const [floatingTip, setFloatingTip] = useState<string | null>(null);
+  const [voiceErrorNote, setVoiceErrorNote] = useState<string | null>(null);
 
   const recordTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -98,32 +108,38 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
         clearTimeout(recordTimerRef.current);
       }
       abortControllerRef.current?.abort();
-      Speech.stop();
+      stopNeuralTts();
     };
   }, []);
 
   const speakText = useCallback(
     (text: string) => {
-      Speech.stop();
+      stopNeuralTts();
       if (isMuted || !text.trim()) {
         return;
       }
-      dispatch({ type: 'SET_SPEAKING', speaking: true });
-      Speech.speak(text, {
-        language: 'es-CO',
-        rate: 0.95,
+      void speakWithNeuralTts(text, {
+        baseUrl: apiBaseUrl,
+        onStart: () => dispatch({ type: 'SET_SPEAKING', speaking: true }),
         onDone: () => dispatch({ type: 'SET_SPEAKING', speaking: false }),
-        onStopped: () => dispatch({ type: 'SET_SPEAKING', speaking: false }),
-        onError: () => dispatch({ type: 'SET_SPEAKING', speaking: false }),
       });
     },
-    [dispatch, isMuted],
+    [apiBaseUrl, dispatch, isMuted],
   );
 
   const stopSpeech = useCallback(() => {
-    Speech.stop();
+    stopNeuralTts();
     dispatch({ type: 'SET_SPEAKING', speaking: false });
   }, [dispatch]);
+
+  // Automatically narrate each step of Guided Practice Mode with Colombian neural TTS
+  useEffect(() => {
+    if (!practiceTour) return;
+    const step = practiceTour.steps[practiceTour.stepIndex];
+    if (step?.spokenText) {
+      speakText(step.spokenText);
+    }
+  }, [practiceTour, speakText]);
 
   const handleNormalizedReply = useCallback(
     (requestId: number, reply: NormalizedGuideReply) => {
@@ -243,19 +259,23 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
     let audioUri: string | null = null;
     try {
       await recorder.stop();
-      audioUri = recorder.uri ?? null;
+      const statusUrl =
+        typeof recorder.getStatus === 'function' ? recorder.getStatus()?.url : null;
+      audioUri = recorder.uri ?? statusUrl ?? null;
     } catch {
       audioUri = recorder.uri ?? null;
     }
 
+    if (audioUri && audioUri.startsWith('/')) {
+      audioUri = `file://${audioUri}`;
+    }
+
     if (!audioUri) {
-      const requestId = nextRequestId();
-      dispatch({ type: 'START_REQUEST', requestId });
-      const fallback = getOfflineFallbackAnswer(state.screenId, '');
-      handleNormalizedReply(requestId, fallback);
+      setVoiceErrorNote('No pude conectar el micrófono o el servidor de voz.');
       return;
     }
 
+    setVoiceErrorNote(null);
     abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
@@ -276,16 +296,24 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
       });
       handleNormalizedReply(requestId, reply);
     } catch {
-      const fallback = getOfflineFallbackAnswer(state.screenId, '');
-      handleNormalizedReply(requestId, fallback);
+      setVoiceErrorNote('No pude conectar el micrófono o el servidor de voz.');
+      dispatch({
+        type: 'RECEIVE_RESPONSE',
+        requestId,
+        responseText:
+          'No pude conectar el micrófono o el servidor de voz. Puedes escribir tu pregunta o elegir una opción rápida.',
+        source: 'local_fallback',
+      });
     } finally {
       try {
-        const fs = await import('expo-file-system');
-        if (audioUri && 'deleteAsync' in fs && typeof fs.deleteAsync === 'function') {
-          await fs.deleteAsync(audioUri, { idempotent: true });
+        if (audioUri) {
+          const tempFile = new File(audioUri);
+          if (tempFile.exists) {
+            tempFile.delete();
+          }
         }
       } catch {
-        // expo-file-system optional; backend also deletes audio after processing
+        // Ignore cleanup errors; backend also deletes audio after processing
       }
     }
   }, [
@@ -336,6 +364,11 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
         return;
       }
 
+      setVoiceErrorNote(null);
+      await AudioModule.setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
+      });
       dispatch({ type: 'START_RECORDING' });
       await recorder.prepareToRecordAsync();
       recorder.record();
@@ -345,10 +378,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
       }, MAX_RECORDING_MS);
     } catch {
       dispatch({ type: 'STOP_RECORDING' });
-      const requestId = nextRequestId();
-      dispatch({ type: 'START_REQUEST', requestId });
-      const fallback = getOfflineFallbackAnswer(state.screenId, '');
-      handleNormalizedReply(requestId, fallback);
+      setVoiceErrorNote('No pude conectar el micrófono o el servidor de voz.');
     }
   }, [
     dispatch,
@@ -424,8 +454,106 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
         env={env}
       />
 
+      {/* Compact floating Practice Tour HUD when Guided Practice Mode is active */}
+      {!state.isOpen && practiceTour ? (
+        <View
+          style={[
+            styles.practiceHud,
+            {
+              bottom: bottomOffset + 104,
+              backgroundColor: palette.bg,
+              borderColor: palette.accent,
+            },
+          ]}
+          accessible
+          accessibilityRole="alert"
+        >
+          <View style={styles.practiceHudHeader}>
+            <View style={[styles.practiceStepBadge, { backgroundColor: palette.soft }]}>
+              <Text style={[styles.practiceStepText, { color: palette.accent }]}>
+                Práctica · Paso {practiceTour.stepIndex + 1}/{practiceTour.steps.length}
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                stopSpeech();
+                exitPracticeTour();
+                onSwitchEnv?.('real');
+              }}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Salir de práctica guiada"
+            >
+              <Text style={[styles.practiceExitLink, { color: palette.accent }]}>
+                Salir
+              </Text>
+            </Pressable>
+          </View>
+
+          <Text
+            style={[styles.practiceHudBody, { color: palette.ink }]}
+            maxFontSizeMultiplier={2}
+          >
+            {practiceTour.steps[practiceTour.stepIndex]?.spokenText}
+          </Text>
+
+          <View style={styles.practicePillRow}>
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                const isLast = practiceTour.stepIndex >= practiceTour.steps.length - 1;
+                if (isLast) {
+                  stopSpeech();
+                  exitPracticeTour();
+                  onSwitchEnv?.('real');
+                } else {
+                  nextPracticeStep();
+                }
+              }}
+              style={[styles.practicePillPrimary, { backgroundColor: palette.cta }]}
+              accessibilityRole="button"
+            >
+              <Text style={styles.practicePillPrimaryText}>
+                {practiceTour.stepIndex >= practiceTour.steps.length - 1
+                  ? 'Listo'
+                  : 'Siguiente'}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                const txt = practiceTour.steps[practiceTour.stepIndex]?.spokenText;
+                if (txt) speakText(txt);
+              }}
+              style={[styles.practicePillSecondary, { borderColor: palette.line }]}
+              accessibilityRole="button"
+            >
+              <Text style={[styles.practicePillSecondaryText, { color: palette.ink }]}>
+                Repetir
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                dispatch({ type: 'OPEN_GUIDE' });
+                void handleToggleRecording();
+              }}
+              style={[styles.practicePillSecondary, { borderColor: palette.line }]}
+              accessibilityRole="button"
+            >
+              <Text style={[styles.practicePillSecondaryText, { color: palette.ink }]}>
+                Hablar
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
       {/* Floating guide speech bubble matching ui.cjs `guide()` */}
-      {!state.isOpen && floatingTip ? (
+      {!state.isOpen && !practiceTour && floatingTip ? (
         <View
           style={[
             styles.floatingBubble,
@@ -613,12 +741,37 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
                 </View>
               )}
 
+              {/* Start Guided Practice Mode button */}
+              <BigButton
+                label="Iniciar práctica guiada"
+                onPress={() => {
+                  onSwitchEnv?.('practica');
+                  startPracticeTour(screenIdToCheckpoint(state.screenId));
+                }}
+                env={env}
+                variant="secondary"
+                icon="CircleHelp"
+                style={styles.practiceStartBtn}
+              />
+
               {/* Status / Response */}
               {state.status === 'thinking' && (
                 <Text style={[styles.statusText, { color: palette.ink }]}>
                   Pensando…
                 </Text>
               )}
+
+              {voiceErrorNote ? (
+                <Text style={[styles.voiceErrorText, { color: palette.accent }]}>
+                  {voiceErrorNote}
+                </Text>
+              ) : null}
+
+              {state.transcript ? (
+                <Text style={[styles.transcriptText, { color: palette.ink }]}>
+                  Escuché: &ldquo;{state.transcript}&rdquo;
+                </Text>
+              ) : null}
 
               {state.responseText && (
                 <View
@@ -1007,5 +1160,92 @@ const styles = StyleSheet.create({
   },
   undoBtn: {
     marginBottom: 6,
+  },
+  practiceStartBtn: {
+    marginBottom: 10,
+  },
+  voiceErrorText: {
+    fontFamily: FONTS.sans,
+    fontSize: 15,
+    fontWeight: '600',
+    marginBottom: 8,
+  },
+  transcriptText: {
+    fontFamily: FONTS.sans,
+    fontSize: 15,
+    fontStyle: 'italic',
+    opacity: 0.85,
+    marginBottom: 8,
+  },
+  practiceHud: {
+    position: 'absolute',
+    left: 14,
+    right: 14,
+    borderRadius: 20,
+    borderWidth: 2,
+    padding: 14,
+    gap: 10,
+    shadowColor: '#000',
+    shadowOpacity: 0.14,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
+  practiceHudHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  practiceStepBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  practiceStepText: {
+    fontFamily: FONTS.sans,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  practiceExitLink: {
+    fontFamily: FONTS.serif,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  practiceHudBody: {
+    fontFamily: FONTS.sans,
+    fontSize: 16,
+    lineHeight: 22,
+  },
+  practicePillRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  practicePillPrimary: {
+    flex: 1.2,
+    minHeight: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  practicePillPrimaryText: {
+    fontFamily: FONTS.serif,
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  practicePillSecondary: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  practicePillSecondaryText: {
+    fontFamily: FONTS.serif,
+    fontSize: 15,
+    fontWeight: '700',
   },
 });

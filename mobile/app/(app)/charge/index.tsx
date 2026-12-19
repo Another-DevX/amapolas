@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Charge } from '@/api/types';
 import { useSession } from '@/auth/SessionContext';
@@ -10,10 +10,11 @@ import { LucideIcon } from '@/components/LucideIcon';
 import { QrCodeSvg } from '@/components/QrCodeSvg';
 import { ScreenShell } from '@/components/ScreenShell';
 import { StateView } from '@/components/StateView';
-import { GuideTarget, useFlowerGuide } from '@/guide';
+import { CheckpointHelpButton, GuideTarget, useFlowerGuide } from '@/guide';
 import { useChargeStatus, useCreateCharge } from '@/hooks/useAmapolasApi';
 import { FONTS, getPalette, PRACTICE_BANNER_TEXT } from '@/theme/tokens';
 import { formatPesos, formatReceiptExport } from '@/utils/format';
+import { hapticSuccess } from '@/utils/haptics';
 
 export default function ChargeScreen() {
   const router = useRouter();
@@ -37,6 +38,12 @@ export default function ChargeScreen() {
 
   const polled = useChargeStatus(activeCharge?.id ?? null, shouldPoll);
   const currentCharge = polled.data ?? activeCharge;
+
+  useEffect(() => {
+    if (currentCharge?.status === 'CONFIRMED') {
+      hapticSuccess();
+    }
+  }, [currentCharge?.status]);
 
   useEffect(() => {
     registerScreen(
@@ -107,6 +114,9 @@ export default function ChargeScreen() {
 
   // Step 3b: CONFIRMED receipt
   if (currentCharge && currentCharge.status === 'CONFIRMED') {
+    const explorerUrl = currentCharge.txHash
+      ? `https://stellar.expert/explorer/testnet/tx/${currentCharge.txHash}`
+      : null;
     return (
       <ScreenShell hideHeader env={env}>
         <StateView
@@ -122,6 +132,14 @@ export default function ChargeScreen() {
           env={env}
           testID="charge-confirmed-receipt"
         />
+        {explorerUrl ? (
+          <BigButton
+            label="Ver en Stellar Expert ↗"
+            onPress={() => void Linking.openURL(explorerUrl)}
+            env={env}
+            variant="ghost"
+          />
+        ) : null}
       </ScreenShell>
     );
   }
@@ -159,7 +177,12 @@ export default function ChargeScreen() {
     }&memo=${encodeURIComponent(currentCharge.memo || currentCharge.reference)}`;
 
     return (
-      <ScreenShell title="Cobrar" onBack={resetCharge} env={env}>
+      <ScreenShell
+        title="Cobrar"
+        onBack={resetCharge}
+        rightAction={<CheckpointHelpButton checkpoint="charge" />}
+        env={env}
+      >
         <View style={styles.qrStep}>
           <AmountText
             amountCents={currentCharge.amountCents}
@@ -210,7 +233,12 @@ export default function ChargeScreen() {
 
   // Step 1: Amount Keypad Form
   return (
-    <ScreenShell title="Cobrar" onBack={() => router.back()} env={env}>
+    <ScreenShell
+      title="Cobrar"
+      onBack={() => router.back()}
+      rightAction={<CheckpointHelpButton checkpoint="charge" />}
+      env={env}
+    >
       <View style={styles.amountStep}>
         <Text
           style={[styles.prompt, { color: palette.ink }]}

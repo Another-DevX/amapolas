@@ -113,8 +113,9 @@ export interface ResolvedWalletIdentity {
  */
 export async function completeBackendAuthSession(
   identity: ResolvedWalletIdentity,
+  signXdr: (xdr: string, session: PersistedSession) => Promise<string> = signStellarTestnetXdr,
 ): Promise<PersistedSession> {
-  const env: EnvMode = identity.env ?? 'practica';
+  const env: EnvMode = identity.env ?? 'real';
 
   const boundSub = await SecureStore.getItemAsync(BOUND_GOOGLE_SUB_KEY);
   if (boundSub && boundSub !== identity.googleSub) {
@@ -170,6 +171,8 @@ export async function completeBackendAuthSession(
       stellarPublicKey: string;
       env: EnvMode;
     };
+    needsTrustline?: boolean;
+    trustlineXdr?: string | null;
   };
 
   if (!authData?.user?.id) {
@@ -185,6 +188,23 @@ export async function completeBackendAuthSession(
     env: authData.user.env || env,
     displayName: authData.user.displayName || identity.displayName,
   };
+
+  if (authData.needsTrustline && authData.trustlineXdr) {
+    try {
+      const signedTrustlineXdr = await signXdr(authData.trustlineXdr, session);
+      await fetch(`${baseUrl}/wallet/activate`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-User-Id': session.userId,
+          'X-Env': session.env,
+        },
+        body: JSON.stringify({ signedTrustlineXdr }),
+      });
+    } catch {
+      // Best-effort on-chain activation; account remains usable if Horizon is temporarily slow
+    }
+  }
 
   await SecureStore.setItemAsync(BOUND_GOOGLE_SUB_KEY, identity.googleSub);
   await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(session));
@@ -210,7 +230,7 @@ export async function signInWithGoogle(
   const pending = await getPendingSignup();
   const googleSub = input.googleSub || pending?.googleSub || 'google-sub-amapolas-pilot-001';
   const displayName = input.displayName || pending?.displayName || 'Emprendedora Amapolas';
-  const env: EnvMode = input.env ?? 'practica';
+  const env: EnvMode = input.env ?? 'real';
 
   // Enforce: different Google account must never merge balances or replace linked wallet
   const boundSub = await SecureStore.getItemAsync(BOUND_GOOGLE_SUB_KEY);
@@ -318,6 +338,8 @@ export async function signInWithGoogle(
       stellarPublicKey: string;
       env: EnvMode;
     };
+    needsTrustline?: boolean;
+    trustlineXdr?: string | null;
   };
 
   if (!authData?.user?.id) {
@@ -333,6 +355,26 @@ export async function signInWithGoogle(
     env: authData.user.env || env,
     displayName: authData.user.displayName || displayName,
   };
+
+  if (authData.needsTrustline && authData.trustlineXdr) {
+    try {
+      const signedTrustlineXdr = await signStellarTestnetXdr(
+        authData.trustlineXdr,
+        session,
+      );
+      await fetch(`${baseUrl}/wallet/activate`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-User-Id': session.userId,
+          'X-Env': session.env,
+        },
+        body: JSON.stringify({ signedTrustlineXdr }),
+      });
+    } catch {
+      // Best-effort on-chain activation
+    }
+  }
 
   await SecureStore.setItemAsync(BOUND_GOOGLE_SUB_KEY, googleSub);
   await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(session));
@@ -382,10 +424,25 @@ export async function signStellarTestnetXdr(
   return parsed.toXDR();
 }
 
+export async function persistSession(session: PersistedSession): Promise<void> {
+  await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(session));
+}
+
 /**
  * Logout revokes local session credentials ONLY.
  * Does NOT delete the wallet record on the backend or unbind the wallet.
  */
 export async function logoutLocalSession(): Promise<void> {
   await SecureStore.deleteItemAsync(SESSION_KEY);
+}
+
+/**
+ * Full local reset for "Reiniciar flujo" demo mode.
+ */
+export async function clearAllLocalSessionData(): Promise<void> {
+  await Promise.all([
+    SecureStore.deleteItemAsync(SESSION_KEY).catch(() => {}),
+    SecureStore.deleteItemAsync(BOUND_GOOGLE_SUB_KEY).catch(() => {}),
+    SecureStore.deleteItemAsync(PENDING_SIGNUP_KEY).catch(() => {}),
+  ]);
 }

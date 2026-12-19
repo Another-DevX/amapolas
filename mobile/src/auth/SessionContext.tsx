@@ -4,9 +4,12 @@ import { AmapolasApiClient } from '../api/client';
 import { EnvMode } from '../theme/tokens';
 import { evaluateDeepLink } from './deepLinkGuard';
 import {
+  clearAllLocalSessionData,
+  completeBackendAuthSession,
   GoogleAuthInput,
   loadPersistedSession,
   PersistedSession,
+  persistSession,
 } from './turnkeyWallet';
 import { TurnkeyProviderMode, useTurnkeyBridge } from './TurnkeyBridge';
 
@@ -20,18 +23,21 @@ export interface SessionContextValue {
   reportEnvDiscrepancy: (message: string) => void;
   signIn: (input?: GoogleAuthInput) => Promise<PersistedSession | null>;
   signOut: () => Promise<void>;
+  switchEnv: (nextEnv: EnvMode) => Promise<void>;
+  resetFlow: () => Promise<void>;
   apiClient: AmapolasApiClient | null;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
-  const { providerMode, loginWithGoogleWallet, logoutWallet } = useTurnkeyBridge();
+  const { providerMode, loginWithGoogleWallet, signXdrWithWallet, logoutWallet } =
+    useTurnkeyBridge();
   const [session, setSession] = useState<PersistedSession | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [envDiscrepancyError, setEnvDiscrepancyError] = useState<string | null>(null);
 
-  const env: EnvMode = session?.env ?? 'practica';
+  const env: EnvMode = session?.env ?? 'real';
 
   useEffect(() => {
     let mounted = true;
@@ -85,13 +91,33 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setSession(null);
   }, [logoutWallet]);
 
-  const clearEnvDiscrepancy = useCallback(() => {
-    setEnvDiscrepancyError(null);
-  }, []);
+  const switchEnv = useCallback(
+    async (nextEnv: EnvMode) => {
+      if (!session || session.env === nextEnv) return;
+      const optimistic: PersistedSession = { ...session, env: nextEnv };
+      setSession(optimistic);
+      setEnvDiscrepancyError(null);
+      await persistSession(optimistic).catch(() => {});
 
-  const reportEnvDiscrepancy = useCallback((message: string) => {
-    setEnvDiscrepancyError(message);
-  }, []);
+      try {
+        const synced = await completeBackendAuthSession(
+          {
+            googleSub: session.googleSub,
+            displayName: session.displayName,
+            turnkeySubOrgId: session.turnkeySubOrgId,
+            turnkeyWalletId: session.turnkeyWalletId,
+            stellarPublicKey: session.stellarPublicKey,
+            env: nextEnv,
+          },
+          signXdrWithWallet,
+        );
+        setSession(synced);
+      } catch {
+        // Keep optimistic local env switch if backend is unreachable
+      }
+    },
+    [session, signXdrWithWallet],
+  );
 
   const apiClient = useMemo(() => {
     if (!session) return null;
@@ -100,6 +126,26 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       env: session.env,
     });
   }, [session]);
+
+  const resetFlow = useCallback(async () => {
+    try {
+      await apiClient?.resetDemo();
+    } catch {
+      // Best-effort backend demo reset
+    }
+    await logoutWallet().catch(() => {});
+    await clearAllLocalSessionData();
+    setSession(null);
+    setEnvDiscrepancyError(null);
+  }, [apiClient, logoutWallet]);
+
+  const clearEnvDiscrepancy = useCallback(() => {
+    setEnvDiscrepancyError(null);
+  }, []);
+
+  const reportEnvDiscrepancy = useCallback((message: string) => {
+    setEnvDiscrepancyError(message);
+  }, []);
 
   const value = useMemo<SessionContextValue>(
     () => ({
@@ -112,6 +158,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       reportEnvDiscrepancy,
       signIn,
       signOut,
+      switchEnv,
+      resetFlow,
       apiClient,
     }),
     [
@@ -124,6 +172,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       reportEnvDiscrepancy,
       signIn,
       signOut,
+      switchEnv,
+      resetFlow,
       apiClient,
     ],
   );

@@ -15,6 +15,9 @@ export const AccountSummarySchema = z.object({
   pocketsTotalCents: z.number().int(),
   pendingReservationsCents: z.number().int(),
   availableBalanceCents: z.number().int(),
+  xlmBalance: z.string().optional(),
+  horizonSynced: z.boolean().optional(),
+  explorerAccountUrl: z.string().optional(),
 });
 export type AccountSummary = z.infer<typeof AccountSummarySchema>;
 
@@ -81,6 +84,7 @@ export const TransferAttemptSchema = z.object({
   updatedAt: z.string().optional(),
   deduplicated: z.boolean().optional(),
   message: z.string().optional(),
+  explorerUrl: z.string().nullable().optional(),
 });
 export type TransferAttempt = z.infer<typeof TransferAttemptSchema>;
 
@@ -133,6 +137,7 @@ export const LedgerEventSchema = z.object({
   txHash: z.string().nullable().optional(),
   opIndex: z.number().int().nullable().optional(),
   metadata: z.record(z.string(), z.unknown()).nullable().optional(),
+  explorerUrl: z.string().nullable().optional(),
   createdAt: z.string(),
 });
 export type LedgerEvent = z.infer<typeof LedgerEventSchema>;
@@ -179,3 +184,34 @@ export const MockRampOrderSchema = z.object({
   disclaimer: z.string().optional(),
 });
 export type MockRampOrder = z.infer<typeof MockRampOrderSchema>;
+
+export const ContactSchema = z.object({
+  id: z.string().optional(),
+  name: z.string(),
+  code: z.string().optional(),
+  destination: z.string().optional(),
+  stellarPublicKey: z.string().optional(),
+  address: z.string().optional(),
+});
+export type Contact = z.infer<typeof ContactSchema>;
+
+export const ContactsResponseSchema = z.union([
+  z.object({ contacts: z.array(ContactSchema) }),
+  z.array(ContactSchema),
+]);
+
+export const WalletActivateResponseSchema = z
+  .object({
+    activated: z.boolean().optional(),
+    txHash: z.string().nullable().optional(),
+    explorerUrl: z.string().nullable().optional(),
+  })
+  .passthrough();
+export type WalletActivateResponse = z.infer<typeof WalletActivateResponseSchema>;
+
+export const ResetDemoResponseSchema = z
+  .object({
+    ok: z.boolean().optional(),
+  })
+  .passthrough();
+export type ResetDemoResponse = z.infer<typeof ResetDemoResponseSchema>;

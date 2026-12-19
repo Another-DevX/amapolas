@@ -10,7 +10,7 @@ import { PoppyPlantSvg } from '@/components/BotanicalArt';
 import { ScreenShell } from '@/components/ScreenShell';
 import { StateView } from '@/components/StateView';
 import { SummaryCard } from '@/components/SummaryCard';
-import { GuideTarget, useFlowerGuide } from '@/guide';
+import { CheckpointHelpButton, GuideTarget, useFlowerGuide } from '@/guide';
 import {
   useAdvanceMockRampOrder,
   useCreateMockRampOrder,
@@ -256,6 +256,7 @@ export default function CashMockRampScreen() {
     <ScreenShell
       title="Ingresar o retirar"
       onBack={() => router.back()}
+      rightAction={<CheckpointHelpButton checkpoint="cash" />}
       env={env}
     >
       <View style={styles.landingWrap}>

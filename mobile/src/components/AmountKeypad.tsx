@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { type EnvMode, FONTS, getPalette } from '../theme/tokens';
+import { hapticLight } from '../utils/haptics';
 import { BigButton } from './BigButton';
 import { LucideIcon } from './LucideIcon';
 
@@ -57,7 +58,14 @@ export function AmountKeypad({
               return (
                 <Pressable
                   key={cIdx}
-                  onPress={() => (isDelete ? onBackspace() : onDigit(cell))}
+                  onPress={() => {
+                    hapticLight();
+                    if (isDelete) {
+                      onBackspace();
+                    } else {
+                      onDigit(cell);
+                    }
+                  }}
                   accessibilityRole="button"
                   accessibilityLabel={isDelete ? 'Borrar último dígito' : cell}
                   style={({ pressed }) => [

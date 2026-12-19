@@ -4,6 +4,8 @@ import {
   AccountSummarySchema,
   Charge,
   ChargeSchema,
+  Contact,
+  ContactsResponseSchema,
   EnvMode,
   HistoryResponseSchema,
   LedgerEvent,
@@ -14,10 +16,14 @@ import {
   Pocket,
   PocketMutationResponseSchema,
   PocketsListResponseSchema,
+  ResetDemoResponse,
+  ResetDemoResponseSchema,
   TransferBuildResponse,
   TransferBuildResponseSchema,
   TransferSubmitResponse,
   TransferSubmitResponseSchema,
+  WalletActivateResponse,
+  WalletActivateResponseSchema,
 } from './types';
 
 export class EnvDiscrepancyError extends Error {
@@ -108,12 +114,17 @@ export class AmapolasApiClient {
     schema: z.ZodType<T, z.ZodTypeDef, unknown>,
     init: RequestInit = {},
   ): Promise<T> {
+    const headers: Record<string, string> = {
+      'X-User-Id': this.userId,
+      'X-Env': this.env,
+    };
+    if (init.body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+    }
     const response = await fetch(`${this.baseUrl}${path}`, {
       ...init,
       headers: {
-        'Content-Type': 'application/json',
-        'X-User-Id': this.userId,
-        'X-Env': this.env,
+        ...headers,
         ...(init.headers || {}),
       },
     });
@@ -285,5 +296,23 @@ export class AmapolasApiClient {
         method: 'POST',
       },
     );
+  }
+
+  activateWallet(signedTrustlineXdr: string): Promise<WalletActivateResponse> {
+    return this.request('/wallet/activate', WalletActivateResponseSchema, {
+      method: 'POST',
+      body: JSON.stringify({ signedTrustlineXdr }),
+    });
+  }
+
+  async getContacts(): Promise<Contact[]> {
+    const res = await this.request('/contacts', ContactsResponseSchema);
+    return Array.isArray(res) ? res : res.contacts;
+  }
+
+  resetDemo(): Promise<ResetDemoResponse> {
+    return this.request('/admin/reset-demo', ResetDemoResponseSchema, {
+      method: 'POST',
+    });
   }
 }

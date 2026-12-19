@@ -56,6 +56,45 @@ function findStellarAccount(
 function TurnkeyWalletKitBridge({ children }: { children: React.ReactNode }) {
   const turnkey = useTurnkey();
 
+  const signXdrWithWallet = useCallback(
+    async (xdr: string, session: PersistedSession): Promise<string> => {
+      const parsed = TransactionBuilder.fromXDR(xdr, Networks.TESTNET);
+      if (!(parsed instanceof Transaction)) {
+        throw new Error(
+          'Solo se permite firmar transacciones estándar de Stellar Testnet.',
+        );
+      }
+
+      if (!turnkey.httpClient) {
+        throw new Error('Cliente Turnkey no inicializado para firmar.');
+      }
+
+      const payloadHex = parsed.hash().toString('hex');
+      const sigResult = await turnkey.httpClient.signRawPayload({
+        organizationId: session.turnkeySubOrgId,
+        signWith: session.stellarPublicKey,
+        payload: payloadHex,
+        encoding: 'PAYLOAD_ENCODING_HEXADECIMAL',
+        hashFunction: 'HASH_FUNCTION_NOT_APPLICABLE',
+      });
+
+      const rawSigHex = `${sigResult.r}${sigResult.s}`;
+      const rawSigBytes = Buffer.from(rawSigHex, 'hex');
+      if (rawSigBytes.length !== 64) {
+        throw new Error(
+          'Firma Ed25519 inválida devuelta por Turnkey (se esperaban 64 bytes).',
+        );
+      }
+
+      parsed.addSignature(
+        session.stellarPublicKey,
+        rawSigBytes.toString('base64'),
+      );
+      return parsed.toXDR();
+    },
+    [turnkey],
+  );
+
   const loginWithGoogleWallet = useCallback(
     async (input: GoogleAuthInput = {}): Promise<PersistedSession | null> => {
       if (input.cancelled) {
@@ -106,55 +145,19 @@ function TurnkeyWalletKitBridge({ children }: { children: React.ReactNode }) {
         refreshedUser?.userName ||
         'Emprendedora Amapolas';
 
-      return completeBackendAuthSession({
-        googleSub,
-        displayName,
-        turnkeySubOrgId,
-        turnkeyWalletId: xlm.walletId,
-        stellarPublicKey: xlm.address,
-        env: input.env ?? 'practica',
-      });
-    },
-    [turnkey],
-  );
-
-  const signXdrWithWallet = useCallback(
-    async (xdr: string, session: PersistedSession): Promise<string> => {
-      const parsed = TransactionBuilder.fromXDR(xdr, Networks.TESTNET);
-      if (!(parsed instanceof Transaction)) {
-        throw new Error(
-          'Solo se permite firmar transacciones estándar de Stellar Testnet.',
-        );
-      }
-
-      if (!turnkey.httpClient) {
-        throw new Error('Cliente Turnkey no inicializado para firmar.');
-      }
-
-      const payloadHex = parsed.hash().toString('hex');
-      const sigResult = await turnkey.httpClient.signRawPayload({
-        organizationId: session.turnkeySubOrgId,
-        signWith: session.stellarPublicKey,
-        payload: payloadHex,
-        encoding: 'PAYLOAD_ENCODING_HEXADECIMAL',
-        hashFunction: 'HASH_FUNCTION_NOT_APPLICABLE',
-      });
-
-      const rawSigHex = `${sigResult.r}${sigResult.s}`;
-      const rawSigBytes = Buffer.from(rawSigHex, 'hex');
-      if (rawSigBytes.length !== 64) {
-        throw new Error(
-          'Firma Ed25519 inválida devuelta por Turnkey (se esperaban 64 bytes).',
-        );
-      }
-
-      parsed.addSignature(
-        session.stellarPublicKey,
-        rawSigBytes.toString('base64'),
+      return completeBackendAuthSession(
+        {
+          googleSub,
+          displayName,
+          turnkeySubOrgId,
+          turnkeyWalletId: xlm.walletId,
+          stellarPublicKey: xlm.address,
+          env: input.env ?? 'real',
+        },
+        signXdrWithWallet,
       );
-      return parsed.toXDR();
     },
-    [turnkey],
+    [turnkey, signXdrWithWallet],
   );
 
   const logoutWallet = useCallback(async () => {

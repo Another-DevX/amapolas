@@ -10,7 +10,7 @@ import { PoppyPlantSvg } from '@/components/BotanicalArt';
 import { ScreenShell } from '@/components/ScreenShell';
 import { StateView } from '@/components/StateView';
 import { SummaryCard } from '@/components/SummaryCard';
-import { GuideTarget, useFlowerGuide } from '@/guide';
+import { CheckpointHelpButton, GuideTarget, useFlowerGuide } from '@/guide';
 import {
   useAccountSummary,
   useCreatePocket,
@@ -372,7 +372,12 @@ export default function PocketsScreen() {
   const pocketList = pockets.data ?? [];
 
   return (
-    <ScreenShell title="Apartados" onBack={() => router.back()} env={env}>
+    <ScreenShell
+      title="Apartados"
+      onBack={() => router.back()}
+      rightAction={<CheckpointHelpButton checkpoint="pockets" />}
+      env={env}
+    >
       <GuideTarget targetId="pocket_list">
         <View style={styles.cardsWrap}>
           {pocketList.length === 0 ? (

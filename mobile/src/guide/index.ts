@@ -5,6 +5,10 @@ export {
   type FlowerGuidePublicApi,
 } from './FlowerGuideContext';
 export { FlowerGuideOverlay, type FlowerGuideOverlayProps } from './FlowerGuideOverlay';
+export {
+  CheckpointHelpButton,
+  type CheckpointHelpButtonProps,
+} from './CheckpointHelpButton';
 export { GuideTarget, type GuideTargetProps } from './GuideTarget';
 export {
   GuideCursorOverlay,

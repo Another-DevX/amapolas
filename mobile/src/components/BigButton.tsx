@@ -8,6 +8,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import { EnvMode, FONTS, getPalette } from '../theme/tokens';
+import { hapticLight, hapticMedium } from '../utils/haptics';
 import { type IconName, LucideIcon } from './LucideIcon';
 
 export interface BigButtonProps {
@@ -65,7 +66,14 @@ export function BigButton({
 
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => {
+        if (variant === 'primary' || variant === 'danger') {
+          hapticMedium();
+        } else {
+          hapticLight();
+        }
+        onPress();
+      }}
       disabled={isDisabled}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}

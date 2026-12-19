@@ -11,8 +11,19 @@ import React, {
 import { AccessibilityInfo } from 'react-native';
 import { POINTER_DURATION_MS } from './GuideCursorOverlay';
 import { guideReducer, initialGuideState, type GuideAction } from './guideReducer';
+import {
+  PRACTICE_TOURS,
+  type PracticeCheckpoint,
+  type PracticeTourStep,
+} from './practiceTours';
 import { isForbiddenGuideTarget } from './safety';
 import type { FieldHandler, GuideScreenId, GuideState, TargetRect } from './types';
+
+export interface ActivePracticeTour {
+  checkpoint: PracticeCheckpoint;
+  stepIndex: number;
+  steps: PracticeTourStep[];
+}
 
 export interface FlowerGuidePublicApi {
   registerScreen: (
@@ -25,6 +36,11 @@ export interface FlowerGuidePublicApi {
   pointAt: (targetId: string) => void;
   openGuide: () => void;
   closeGuide: () => void;
+  practiceTour: ActivePracticeTour | null;
+  startPracticeTour: (checkpoint: PracticeCheckpoint) => void;
+  nextPracticeStep: () => void;
+  prevPracticeStep: () => void;
+  exitPracticeTour: () => void;
   state: GuideState;
 }
 
@@ -48,6 +64,7 @@ export interface FlowerGuideProviderProps {
 export const FlowerGuideProvider: React.FC<FlowerGuideProviderProps> = ({ children }) => {
   const [state, dispatch] = useReducer(guideReducer, initialGuideState);
   const [reduceMotion, setReduceMotion] = useState(false);
+  const [practiceTour, setPracticeTour] = useState<ActivePracticeTour | null>(null);
 
   const targetRectsRef = useRef<Map<string, TargetRect>>(new Map());
   const fieldHandlersRef = useRef<Map<string, FieldHandler>>(new Map());
@@ -166,6 +183,63 @@ export const FlowerGuideProvider: React.FC<FlowerGuideProviderProps> = ({ childr
     dispatch({ type: 'CLOSE_GUIDE' });
   }, []);
 
+  const startPracticeTour = useCallback((checkpoint: PracticeCheckpoint) => {
+    if (pointerTimerRef.current) {
+      clearTimeout(pointerTimerRef.current);
+      pointerTimerRef.current = null;
+    }
+    const steps = PRACTICE_TOURS[checkpoint] ?? PRACTICE_TOURS.home;
+    dispatch({ type: 'CLOSE_GUIDE' });
+    setPracticeTour({
+      checkpoint,
+      stepIndex: 0,
+      steps,
+    });
+    const firstTarget = steps[0]?.targetId ?? null;
+    if (firstTarget && !isForbiddenGuideTarget(firstTarget)) {
+      dispatch({ type: 'SET_POINTER', targetId: firstTarget });
+    } else {
+      dispatch({ type: 'CLEAR_POINTER' });
+    }
+  }, []);
+
+  const nextPracticeStep = useCallback(() => {
+    setPracticeTour((prev) => {
+      if (!prev) return null;
+      const nextIdx = prev.stepIndex + 1;
+      if (nextIdx >= prev.steps.length) {
+        dispatch({ type: 'CLEAR_POINTER' });
+        return null;
+      }
+      const nextTarget = prev.steps[nextIdx]?.targetId ?? null;
+      if (nextTarget && !isForbiddenGuideTarget(nextTarget)) {
+        dispatch({ type: 'SET_POINTER', targetId: nextTarget });
+      } else {
+        dispatch({ type: 'CLEAR_POINTER' });
+      }
+      return { ...prev, stepIndex: nextIdx };
+    });
+  }, []);
+
+  const prevPracticeStep = useCallback(() => {
+    setPracticeTour((prev) => {
+      if (!prev) return null;
+      const prevIdx = Math.max(0, prev.stepIndex - 1);
+      const prevTarget = prev.steps[prevIdx]?.targetId ?? null;
+      if (prevTarget && !isForbiddenGuideTarget(prevTarget)) {
+        dispatch({ type: 'SET_POINTER', targetId: prevTarget });
+      } else {
+        dispatch({ type: 'CLEAR_POINTER' });
+      }
+      return { ...prev, stepIndex: prevIdx };
+    });
+  }, []);
+
+  const exitPracticeTour = useCallback(() => {
+    setPracticeTour(null);
+    dispatch({ type: 'CLEAR_POINTER' });
+  }, []);
+
   const nextRequestId = useCallback(() => {
     requestIdCounterRef.current += 1;
     return requestIdCounterRef.current;
@@ -179,6 +253,11 @@ export const FlowerGuideProvider: React.FC<FlowerGuideProviderProps> = ({ childr
       pointAt,
       openGuide,
       closeGuide,
+      practiceTour,
+      startPracticeTour,
+      nextPracticeStep,
+      prevPracticeStep,
+      exitPracticeTour,
       state,
       dispatch,
       reduceMotion,
@@ -196,6 +275,11 @@ export const FlowerGuideProvider: React.FC<FlowerGuideProviderProps> = ({ childr
       pointAt,
       openGuide,
       closeGuide,
+      practiceTour,
+      startPracticeTour,
+      nextPracticeStep,
+      prevPracticeStep,
+      exitPracticeTour,
       state,
       reduceMotion,
       registerTargetRect,
@@ -230,6 +314,11 @@ export function useFlowerGuide(): FlowerGuidePublicApi {
     pointAt,
     openGuide,
     closeGuide,
+    practiceTour,
+    startPracticeTour,
+    nextPracticeStep,
+    prevPracticeStep,
+    exitPracticeTour,
     state,
   } = useFlowerGuideInternal();
 
@@ -240,6 +329,11 @@ export function useFlowerGuide(): FlowerGuidePublicApi {
     pointAt,
     openGuide,
     closeGuide,
+    practiceTour,
+    startPracticeTour,
+    nextPracticeStep,
+    prevPracticeStep,
+    exitPracticeTour,
     state,
   };
 }
