@@ -1,0 +1,58 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# Agent state
+.protomachine/
+
+# Node & package managers
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Expo & React Native
+.expo/
+.expo-shared/
+dist/
+web-build/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+metro-health-check*
+
+# Android
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Local databases & temp files
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.wav
+*.pcm
+*.m4a
+tmp/
+
+# Logs & coverage
+logs/
+*.log
+coverage/
