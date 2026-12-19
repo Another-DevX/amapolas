@@ -1,0 +1,42 @@
+{
+  "expo": {
+    "name": "Amapolas",
+    "slug": "amapolas",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "amapolas",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "android": {
+      "package": "com.amapolas.pilot",
+      "adaptiveIcon": {
+        "backgroundColor": "#14532D"
+      },
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "amapolas"
+            }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Amapolas usa el micrófono para que puedas hacer preguntas a la guía por voz."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

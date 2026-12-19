@@ -1,0 +1,49 @@
+{
+  "name": "amapolas-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "main": "expo-router/entry",
+  "scripts": {
+    "start": "expo start --dev-client",
+    "android": "expo run:android --device",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@hookform/resolvers": "^5.0.1",
+    "@react-native-async-storage/async-storage": "^3.2.1",
+    "@stellar/stellar-sdk": "^13.1.0",
+    "@tanstack/react-query": "^5.66.0",
+    "@turnkey/react-native-wallet-kit": "^2.8.0",
+    "buffer": "^6.0.3",
+    "expo": "~58.1.4",
+    "expo-audio": "*",
+    "expo-auth-session": "*",
+    "expo-constants": "*",
+    "expo-crypto": "*",
+    "expo-linking": "*",
+    "expo-router": "*",
+    "expo-secure-store": "*",
+    "expo-speech": "*",
+    "expo-status-bar": "*",
+    "expo-web-browser": "*",
+    "react": "19.3.0",
+    "react-hook-form": "^7.54.2",
+    "react-native": "0.88.2",
+    "react-native-gesture-handler": "~3.3.0",
+    "react-native-get-random-values": "^1.11.0",
+    "react-native-inappbrowser-reborn": "^3.7.1",
+    "react-native-reanimated": "4.7.1",
+    "react-native-safe-area-context": "*",
+    "react-native-screens": "*",
+    "react-native-svg": "15.16.0",
+    "react-native-url-polyfill": "^4.0.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "typescript": "~6.0.3",
+    "vitest": "^3.0.7"
+  }
+}
