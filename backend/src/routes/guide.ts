@@ -14,7 +14,9 @@ import { getEnvHeader } from './helpers.js';
 const GuideHistoryArraySchema = z.array(GuideHistoryTurnSchema).max(6);
 
 const GuideTextSchema = z.object({
-  text: z.string().trim().min(1).max(600),
+  text: z.string().trim().min(1).max(600).optional(),
+  audioBase64: z.string().min(16).max(4_500_000).optional(),
+  filename: z.string().trim().min(1).max(80).optional().default('clip.m4a'),
   screen: z.string().trim().min(1).max(80).optional().default('home'),
   history: GuideHistoryArraySchema.optional(),
   practiceMode: z.boolean().optional().default(false),
@@ -66,7 +68,7 @@ function parseBooleanField(raw: string): boolean {
 }
 
 export function registerGuideRoutes(app: FastifyInstance, config: AppConfig): void {
-  app.post('/guide/ask', async (request, reply) => {
+  app.post('/guide/ask', { bodyLimit: 5 * 1024 * 1024 }, async (request, reply) => {
     const env = getEnvHeader(request);
 
     if (request.isMultipart()) {
@@ -140,14 +142,61 @@ export function registerGuideRoutes(app: FastifyInstance, config: AppConfig): vo
     }
 
     const parsed = GuideTextSchema.safeParse(request.body);
-    if (!parsed.success) {
-      throw new AppError(400, 'INVALID_REQUEST', 'Pregunta inválida para la guía.', {
-        issues: parsed.error.issues,
+    if (!parsed.success || (!parsed.data.text && !parsed.data.audioBase64)) {
+      throw new AppError(400, 'INVALID_REQUEST', 'Pregunta o audio inválido para la guía.', {
+        issues: parsed.success ? [] : parsed.error.issues,
       });
     }
 
+    if (parsed.data.audioBase64) {
+      const audioBuffer = Buffer.from(parsed.data.audioBase64, 'base64');
+      let transcript = '';
+      try {
+        transcript = await transcribeAudioBuffer(audioBuffer, parsed.data.filename, config);
+      } catch (err) {
+        console.error('[guide/ask audioBase64] whisper error:', err);
+        return reply.send({
+          reply:
+            'No alcancé a escucharte bien. ¿Puedes repetirlo un poquito más cerca del micrófono?',
+          transcript: '',
+          needsClarification: true,
+          actions: [{ type: 'ask_clarification' }],
+          suggestedReplies: ['Practicar un cobro', 'Cómo enviar plata', 'Entender mi saldo'],
+          source: 'local_fallback',
+          env,
+        });
+      }
+
+      if (!transcript.trim()) {
+        return reply.send({
+          reply:
+            'Solo escuché silencio. Intenta hablar un poquito más fuerte o toca una opción rápida.',
+          transcript: '',
+          needsClarification: true,
+          actions: [{ type: 'ask_clarification' }],
+          suggestedReplies: ['Practicar un cobro', 'Cómo enviar plata', 'Apartar dinero'],
+          source: 'local_fallback',
+          env,
+        });
+      }
+
+      const response = await askGuide({
+        text: transcript,
+        screen: parsed.data.screen,
+        env,
+        config,
+        transcript,
+        history: parsed.data.history,
+        practiceMode: parsed.data.practiceMode,
+        allowedTargets: parsed.data.allowedTargets,
+        allowedFields: parsed.data.allowedFields,
+      });
+
+      return reply.send(response);
+    }
+
     const response = await askGuide({
-      text: parsed.data.text,
+      text: parsed.data.text!,
       screen: parsed.data.screen,
       env,
       config,
@@ -158,6 +207,22 @@ export function registerGuideRoutes(app: FastifyInstance, config: AppConfig): vo
     });
 
     return reply.send(response);
+  });
+
+  app.get('/guide/tts', async (request, reply) => {
+    const parsed = GuideTtsSchema.safeParse(request.query);
+    if (!parsed.success) {
+      throw new AppError(400, 'INVALID_REQUEST', 'Texto inválido para síntesis de voz.', {
+        issues: parsed.error.issues,
+      });
+    }
+
+    const mp3Buffer = await synthesizeSpanishTts(parsed.data.text, parsed.data.voice);
+    return reply
+      .header('Content-Type', 'audio/mpeg')
+      .header('Content-Length', String(mp3Buffer.byteLength))
+      .header('Cache-Control', 'public, max-age=3600')
+      .send(mp3Buffer);
   });
 
   app.post('/guide/tts', async (request, reply) => {
