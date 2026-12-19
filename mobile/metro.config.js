@@ -8,6 +8,9 @@ const rootOrigin = path.join(__dirname, 'package.json');
 const originalResolveRequest = config.resolver.resolveRequest;
 
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (moduleName === '@invertase/react-native-apple-authentication') {
+    return { type: 'empty' };
+  }
   if (moduleName === '@react-native-async-storage/async-storage') {
     const rootContext = { ...context, originModulePath: rootOrigin };
     if (originalResolveRequest) {
