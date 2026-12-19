@@ -15,8 +15,7 @@ type LoginViewState = 'login' | 'loading' | 'cancelled' | 'error';
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { signIn, session } = useSession();
-  const env = 'practica' as const;
+  const { signIn, session, env } = useSession();
   const palette = getPalette(env);
 
   const [viewState, setViewState] = useState<LoginViewState>('login');
@@ -44,7 +43,7 @@ export default function LoginScreen() {
 
     try {
       const result = await signIn({
-        env: 'practica',
+        env,
         cancelled: qaScenario === 'cancel',
         simulateTimeout: qaScenario === 'timeout',
         googleSub:
