@@ -49,9 +49,9 @@ export function SummaryCard({ rows, env, style, testID }: SummaryCardProps) {
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 19,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
+    borderRadius: 20,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
   },
   row: {
     minHeight: 48,
@@ -59,7 +59,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-    paddingVertical: 6,
+    paddingVertical: 8,
   },
   label: {
     fontFamily: FONTS.sans,
@@ -70,7 +70,8 @@ const styles = StyleSheet.create({
   value: {
     fontFamily: FONTS.sans,
     fontSize: 18,
-    fontWeight: '700',
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
     textAlign: 'right',
     flexShrink: 0,
   },

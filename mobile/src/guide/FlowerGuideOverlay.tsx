@@ -95,6 +95,8 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
   const recordTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const navPointerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoListenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSpokenTourKeyRef = useRef<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const startRecordingRef = useRef<() => Promise<void>>(async () => {});
   const handsFreeRef = useRef(state.handsFreeMode);
@@ -136,6 +138,9 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
       if (navPointerTimerRef.current) {
         clearTimeout(navPointerTimerRef.current);
       }
+      if (autoListenTimerRef.current) {
+        clearTimeout(autoListenTimerRef.current);
+      }
       abortControllerRef.current?.abort();
       stopNeuralTts();
     };
@@ -143,6 +148,10 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
 
   const speakText = useCallback(
     (text: string, options?: { autoListenAfter?: boolean }) => {
+      if (autoListenTimerRef.current) {
+        clearTimeout(autoListenTimerRef.current);
+        autoListenTimerRef.current = null;
+      }
       stopNeuralTts();
       if (isMuted || !text.trim()) {
         return;
@@ -157,7 +166,12 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
             handsFreeRef.current &&
             practiceTourRef.current
           ) {
-            void startRecordingRef.current();
+            // 700ms post-speech cooldown prevents emulator speaker echo from looping back into Whisper
+            autoListenTimerRef.current = setTimeout(() => {
+              if (handsFreeRef.current && practiceTourRef.current) {
+                void startRecordingRef.current();
+              }
+            }, 700);
           }
         },
       });
@@ -166,18 +180,30 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
   );
 
   const stopSpeech = useCallback(() => {
+    if (autoListenTimerRef.current) {
+      clearTimeout(autoListenTimerRef.current);
+      autoListenTimerRef.current = null;
+    }
     stopNeuralTts();
     dispatch({ type: 'SET_SPEAKING', speaking: false });
   }, [dispatch]);
 
-  // Automatically narrate the opening greeting of Guided Practice Mode with Colombian neural TTS
+  // Narrate the opening greeting of Guided Practice Mode ONCE per screen/step (no duplicate triggers)
   useEffect(() => {
-    if (!practiceTour) return;
+    if (!practiceTour) {
+      lastSpokenTourKeyRef.current = null;
+      return;
+    }
     const step = practiceTour.steps[practiceTour.stepIndex];
+    const tourKey = `${state.screenId}:${practiceTour.stepIndex}:${step?.targetId ?? ''}`;
+    if (lastSpokenTourKeyRef.current === tourKey) {
+      return;
+    }
+    lastSpokenTourKeyRef.current = tourKey;
     if (step?.spokenText) {
       speakText(step.spokenText, { autoListenAfter: true });
     }
-  }, [practiceTour, speakText]);
+  }, [practiceTour, speakText, state.screenId]);
 
   const handleNormalizedReply = useCallback(
     (requestId: number, reply: NormalizedGuideReply) => {
@@ -613,7 +639,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
           <View style={styles.practiceHudHeader}>
             <View style={[styles.practiceStepBadge, { backgroundColor: palette.soft }]}>
               <Text style={[styles.practiceStepText, { color: palette.accent }]}>
-                Práctica guiada · En vivo
+                Práctica guiada
               </Text>
             </View>
 
@@ -625,14 +651,14 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
               style={[
                 styles.handsFreeChip,
                 {
-                  backgroundColor: state.handsFreeMode ? palette.accent : palette.light,
-                  borderColor: state.handsFreeMode ? palette.accent : palette.line,
+                  backgroundColor: state.handsFreeMode ? palette.cta : palette.light,
+                  borderColor: state.handsFreeMode ? palette.cta : palette.line,
                 },
               ]}
               hitSlop={6}
               accessibilityRole="switch"
               accessibilityState={{ checked: state.handsFreeMode }}
-              accessibilityLabel="Modo manos libres"
+              accessibilityLabel="Auto-escucha"
             >
               <Text
                 style={[
@@ -640,7 +666,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
                   { color: state.handsFreeMode ? '#ffffff' : palette.ink },
                 ]}
               >
-                {state.handsFreeMode ? 'Manos libres · Sí' : 'Manos libres'}
+                {state.handsFreeMode ? 'Auto-escucha activa' : 'Auto-escucha'}
               </Text>
             </Pressable>
           </View>

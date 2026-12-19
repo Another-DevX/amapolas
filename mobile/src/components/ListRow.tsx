@@ -114,12 +114,12 @@ export function ListRow({
 
 const styles = StyleSheet.create({
   row: {
-    minHeight: 62,
+    minHeight: 60,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
+    paddingVertical: 12,
     paddingHorizontal: 4,
-    gap: 14,
+    gap: 12,
   },
   leftIcon: {
     width: 28,
@@ -132,19 +132,20 @@ const styles = StyleSheet.create({
   },
   title: {
     fontFamily: FONTS.sans,
-    fontSize: 19,
-    fontWeight: '700',
+    fontSize: 18,
+    fontWeight: '600',
   },
   subtitle: {
     fontFamily: FONTS.sans,
     fontSize: 15,
     fontWeight: '400',
-    opacity: 0.85,
+    opacity: 0.78,
   },
   value: {
     fontFamily: FONTS.sans,
     fontSize: 18,
-    fontWeight: '700',
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
     textAlign: 'right',
   },
 });

@@ -27,7 +27,7 @@ export const initialGuideState: GuideState = {
   conversationHistory: [],
   suggestedReplies: [],
   navigateRoute: null,
-  handsFreeMode: true,
+  handsFreeMode: false,
 };
 
 export type GuideAction =

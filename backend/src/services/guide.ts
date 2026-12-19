@@ -13,8 +13,67 @@ const execFileAsync = promisify(execFile);
 
 const MAX_AUDIO_BYTES = 2 * 1024 * 1024; // ~2MB sanity cap for <=15s mobile clip
 const MAX_TTS_CACHE_ENTRIES = 80;
+const QWEN_TTS_URL = process.env.QWEN_TTS_URL || 'http://127.0.0.1:8765';
+const QWEN_TTS_SPEAKER = 'Serena';
+const QWEN_TTS_INSTRUCT =
+  'Warm, calm, friendly Colombian woman speaking clearly and naturally at a comfortable pace.';
+
+const WHISPER_HALLUCINATION_PHRASES = [
+  'gracias por ver',
+  'subtítulos',
+  'subtitulos',
+  'amara.org',
+  'suscríbete',
+  'suscribete',
+  'música',
+  'musica',
+  'silencio',
+];
 
 const ttsCache = new Map<string, Buffer>();
+
+export function cleanTextForSpeech(text: string): string {
+  return text
+    .replace(/\p{Extended_Pictographic}/gu, '')
+    .replace(/[*_#]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function cleanGuideReplyText(text: string): string {
+  return cleanTextForSpeech(text)
+    .replace(/[¡!]+/g, '')
+    .replace(/\s+([.,?;:])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function sanitizeWhisperTranscript(raw: string): string {
+  const withoutTags = raw
+    .replace(/\[[^\]]*\]|\([^)]*\)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!withoutTags) {
+    return '';
+  }
+
+  // Strip punctuation-only noise
+  const alphaNum = withoutTags.replace(/[^\p{L}\p{N}]/gu, '');
+  if (!alphaNum) {
+    return '';
+  }
+
+  const lower = withoutTags.toLowerCase();
+  if (
+    lower.length <= 80 &&
+    WHISPER_HALLUCINATION_PHRASES.some((phrase) => lower.includes(phrase))
+  ) {
+    return '';
+  }
+
+  return withoutTags;
+}
 
 export const ALLOWED_GUIDE_ROUTES = [
   '/(app)',
@@ -137,7 +196,7 @@ export function sanitizeGuideResponse(
     .slice(0, 3);
 
   return {
-    reply: raw.reply,
+    reply: cleanGuideReplyText(raw.reply),
     ...(transcript ? { transcript } : {}),
     needsClarification: raw.needsClarification ?? false,
     actions: safeActions,
@@ -321,7 +380,7 @@ export async function transcribeAudioBuffer(
       { timeout: 15000 },
     );
 
-    return stdout.trim();
+    return sanitizeWhisperTranscript(stdout);
   } catch (err) {
     console.error('[whisper]', err);
     throw err;
@@ -366,8 +425,9 @@ export async function askGuide(params: {
   const practiceInstructions = practiceMode
     ? [
         'MODO TUTOR DE PRÁCTICA ACTIVO:',
-        '- Eres una tutora de voz colombiana cálida, cercana y motivadora que guía paso a paso por Amapolas.',
-        '- Mantén "reply" en 1 o 2 frases naturales para escuchar en voz alta (SIN markdown, SIN asteriscos, SIN listas ni emojis).',
+        '- Eres una tutora de voz colombiana cálida, serena y clara que guía paso a paso por Amapolas.',
+        '- NUNCA uses emojis. NUNCA uses signos de exclamación (¡ ni !).',
+        '- Mantén "reply" en máximo 2 frases cortas (menos de 28 palabras en total), natural para escuchar en voz alta, SIN markdown ni asteriscos ni listas.',
         '- Mueve el foco visual con "highlight" y navega con "navigate" cuando el usuario quiera practicar un flujo:',
         '  * cobrar / venta / QR -> route "/(app)/charge"',
         '  * enviar / pagar / transferir -> route "/(app)/send"',
@@ -376,11 +436,12 @@ export async function askGuide(params: {
         '  * efectivo / retirar -> route "/(app)/cash"',
         '  * inicio / saldo -> route "/(app)"',
         '- Si el usuario pide llenar un monto o dato de prueba, usa "fill" solo con campos permitidos.',
-        '- Incluye SIEMPRE 2 o 3 opciones cortas en "suggestedReplies" y termina "reply" con una pregunta breve e interactiva para continuar.',
+        '- Incluye SIEMPRE 2 o 3 opciones cortas en "suggestedReplies" y termina "reply" con una pregunta breve para continuar.',
       ]
     : [
-        'Eres la guía de voz de Amapolas, una app financiera sencilla en español colombiano, cálida y clara.',
-        '- Mantén "reply" breve (1 a 2 frases naturales para voz, SIN markdown ni asteriscos).',
+        'Eres la guía de voz de Amapolas, una app financiera sencilla en español colombiano, cálida, serena y clara.',
+        '- NUNCA uses emojis. NUNCA uses signos de exclamación (¡ ni !).',
+        '- Mantén "reply" en máximo 2 frases cortas (menos de 28 palabras en total), natural para voz, SIN markdown ni asteriscos.',
         '- Usa "highlight" para señalar campos, "navigate" para llevar a una pantalla permitida si el usuario lo pide, y sugiere 2 o 3 respuestas cortas en "suggestedReplies".',
       ];
 
@@ -401,6 +462,17 @@ export async function askGuide(params: {
     role: turn.role,
     content: turn.content,
   }));
+
+  const externalResult = await callFastExternalLlm({
+    systemPrompt,
+    history: recentHistory,
+    text,
+    env,
+    transcript,
+  });
+  if (externalResult) {
+    return externalResult;
+  }
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20000);
@@ -451,6 +523,122 @@ export async function askGuide(params: {
   }
 }
 
+async function callFastExternalLlm(params: {
+  systemPrompt: string;
+  history: Array<{ role: 'user' | 'assistant'; content: string }>;
+  text: string;
+  env: AppEnv;
+  transcript?: string;
+}): Promise<SafeGuideResponse | null> {
+  if (process.env.VITEST === 'true') {
+    return null;
+  }
+
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  const groqKey = process.env.GROQ_API_KEY?.trim();
+  const openaiKey = process.env.OPENAI_API_KEY?.trim();
+
+  if (!geminiKey && !groqKey && !openaiKey) {
+    return null;
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+
+  try {
+    let rawContent: string | undefined;
+
+    if (geminiKey) {
+      const model = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
+      const contents = [
+        ...params.history.map((turn) => ({
+          role: turn.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: turn.content }],
+        })),
+        { role: 'user', parts: [{ text: params.text }] },
+      ];
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: params.systemPrompt }] },
+          contents,
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0.4,
+            maxOutputTokens: 320,
+          },
+        }),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        rawContent = json.candidates?.[0]?.content?.parts?.[0]?.text;
+      } else {
+        console.error('[external-llm:gemini] HTTP', res.status);
+      }
+    } else if (groqKey || openaiKey) {
+      const isGroq = Boolean(groqKey);
+      const apiKey = groqKey || openaiKey!;
+      const endpoint = isGroq
+        ? 'https://api.groq.com/openai/v1/chat/completions'
+        : 'https://api.openai.com/openai/v1/chat/completions';
+      const model = isGroq
+        ? process.env.GROQ_MODEL?.trim() || 'llama-3.3-70b-versatile'
+        : process.env.OPENAI_MODEL?.trim() || 'gpt-4o-mini';
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model,
+          response_format: { type: 'json_object' },
+          temperature: 0.4,
+          max_tokens: 320,
+          messages: [
+            { role: 'system', content: params.systemPrompt },
+            ...params.history,
+            { role: 'user', content: params.text },
+          ],
+        }),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        rawContent = json.choices?.[0]?.message?.content;
+      } else {
+        console.error(`[external-llm:${isGroq ? 'groq' : 'openai'}] HTTP`, res.status);
+      }
+    }
+
+    if (!rawContent) {
+      return null;
+    }
+
+    const parsedJson = JSON.parse(rawContent) as unknown;
+    const validated = GuideModelResponseSchema.safeParse(parsedJson);
+    if (!validated.success) {
+      console.error('[external-llm] schema validation failed:', validated.error.issues);
+      return null;
+    }
+
+    return sanitizeGuideResponse(validated.data, params.env, 'ollama', params.transcript);
+  } catch (err) {
+    console.error('[external-llm]', err);
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 function getTtsCacheKey(voice: string, text: string): string {
   const normalizedText = text.trim().replace(/\s+/g, ' ').toLowerCase();
   return `${voice}:${normalizedText}`;
@@ -474,9 +662,10 @@ export function clearTtsCache(): void {
 
 export async function synthesizeSpanishTts(
   text: string,
-  voice = 'es-CO-SalomeNeural',
+  voice = 'es-MX-DaliaNeural',
 ): Promise<Buffer> {
-  const cacheKey = getTtsCacheKey(voice, text);
+  const cleanText = cleanTextForSpeech(text) || text.trim();
+  const cacheKey = getTtsCacheKey(voice, cleanText);
   const cached = ttsCache.get(cacheKey);
   if (cached) {
     // Refresh LRU recency
@@ -485,11 +674,40 @@ export async function synthesizeSpanishTts(
     return cached;
   }
 
-  // Primary: Microsoft Edge Neural TTS (Colombian Spanish)
+  // Primary: local persistent Qwen3-TTS 1.7B MLX server
+  const qwenController = new AbortController();
+  const qwenTimeout = setTimeout(() => qwenController.abort(), 25000);
+  try {
+    const res = await fetch(`${QWEN_TTS_URL}/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: qwenController.signal,
+      body: JSON.stringify({
+        text: cleanText,
+        speaker: QWEN_TTS_SPEAKER,
+        instruct: QWEN_TTS_INSTRUCT,
+      }),
+    });
+
+    if (res.ok) {
+      const audio = Buffer.from(await res.arrayBuffer());
+      if (audio.length > 0) {
+        setTtsCache(cacheKey, audio);
+        return audio;
+      }
+    }
+    console.warn('[tts] Qwen3-TTS returned non-OK or empty audio, falling back to msedge-tts:', res.status);
+  } catch (err) {
+    console.warn('[tts] Qwen3-TTS unavailable, falling back to msedge-tts:', err);
+  } finally {
+    clearTimeout(qwenTimeout);
+  }
+
+  // Fallback 1: Microsoft Edge Neural TTS
   try {
     const tts = new MsEdgeTTS();
-    await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-    const { audioStream } = tts.toStream(text);
+    await tts.setMetadata(voice || 'es-MX-DaliaNeural', OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    const { audioStream } = tts.toStream(cleanText);
 
     const chunks: Buffer[] = [];
     await new Promise<void>((resolve, reject) => {
@@ -510,13 +728,13 @@ export async function synthesizeSpanishTts(
     console.error('[tts] msedge-tts failed, falling back to macOS say:', err);
   }
 
-  // Fallback: macOS `say -v Paulina` -> ffmpeg -> MP3
+  // Fallback 2: macOS `say -v Paulina` -> ffmpeg -> MP3
   const id = crypto.randomUUID();
   const aiffPath = path.join(os.tmpdir(), `tts-${id}.aiff`);
   const mp3Path = path.join(os.tmpdir(), `tts-${id}.mp3`);
 
   try {
-    await execFileAsync('say', ['-v', 'Paulina', '-o', aiffPath, text], { timeout: 10000 });
+    await execFileAsync('say', ['-v', 'Paulina', '-o', aiffPath, cleanText], { timeout: 10000 });
     await execFileAsync(
       'ffmpeg',
       ['-y', '-i', aiffPath, '-ac', '1', '-ar', '24000', '-b:a', '48k', mp3Path],

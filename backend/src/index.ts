@@ -1,5 +1,11 @@
 import { buildServer } from './server.js';
 
+try {
+  process.loadEnvFile?.();
+} catch {
+  // Optional backend/.env not present; continue with process.env defaults
+}
+
 async function main(): Promise<void> {
   const { app, config } = await buildServer();
 

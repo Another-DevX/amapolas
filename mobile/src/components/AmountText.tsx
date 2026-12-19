@@ -50,7 +50,8 @@ export function AmountText({
 const styles = StyleSheet.create({
   base: {
     fontFamily: FONTS.serif,
-    fontWeight: '700',
-    letterSpacing: -0.5,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -0.4,
   },
 });

@@ -10,18 +10,35 @@ import {
 
 export interface PracticeBannerProps {
   env: EnvMode;
+  /**
+   * When true, reserves the exact 44px top bar height in both Real and Practice modes
+   * so toggling Practice never causes a vertical layout jump (matching Amapolas-A37/ui.cjs).
+   */
+  reserveSpace?: boolean;
 }
 
 /**
  * Persistent, unmovable banner rendered in practice mode across ALL screens,
  * receipts, review modals, error screens, and TalkBack announcements.
  */
-export function PracticeBanner({ env }: PracticeBannerProps) {
-  if (env !== 'practica') {
+export function PracticeBanner({ env, reserveSpace = false }: PracticeBannerProps) {
+  const isPractice = env === 'practica';
+
+  if (!isPractice && !reserveSpace) {
     return null;
   }
 
   const palette = getPalette(env);
+
+  if (!isPractice) {
+    return (
+      <View
+        style={styles.reservedSlot}
+        pointerEvents="none"
+        importantForAccessibility="no-hide-descendants"
+      />
+    );
+  }
 
   return (
     <View
@@ -42,19 +59,23 @@ export function PracticeBanner({ env }: PracticeBannerProps) {
 }
 
 const styles = StyleSheet.create({
+  reservedSlot: {
+    width: '100%',
+    height: 44,
+  },
   container: {
     width: '100%',
-    minHeight: 46,
-    paddingVertical: 10,
+    minHeight: 44,
+    paddingVertical: 8,
     paddingHorizontal: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
   text: {
     fontFamily: FONTS.sans,
-    fontSize: 19,
-    fontWeight: '700',
-    letterSpacing: 0.3,
+    fontSize: 18,
+    fontWeight: '600',
+    letterSpacing: 0.2,
     textAlign: 'center',
   },
 });

@@ -82,7 +82,7 @@ export async function speakWithNeuralTts(
     const player = createAudioPlayer({ uri: ttsUrl });
     activePlayer = player;
 
-    const safetyMs = Math.max(8000, trimmed.length * 140);
+    const safetyMs = Math.max(22000, trimmed.length * 240);
     activeSafetyTimer = setTimeout(() => {
       if (gen !== currentGen || finishedFired) return;
       cleanupActiveAudio();

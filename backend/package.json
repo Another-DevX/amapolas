@@ -8,7 +8,8 @@
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "operator:pay": "tsx scripts/operator-pay.ts"
+    "operator:pay": "tsx scripts/operator-pay.ts",
+    "tts:qwen": "/Users/diasdelucha/workspace/videos/.venv/bin/python scripts/qwen_tts_server.py"
   },
   "dependencies": {
     "@fastify/cors": "^11.0.0",

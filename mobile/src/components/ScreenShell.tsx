@@ -113,7 +113,7 @@ export function ScreenShell({
       style={[styles.safe, { backgroundColor: palette.bg }]}
       edges={['top', 'left', 'right', 'bottom']}
     >
-      <PracticeBanner env={activeEnv} />
+      <PracticeBanner env={activeEnv} reserveSpace />
 
       {blockingError ? (
         <View

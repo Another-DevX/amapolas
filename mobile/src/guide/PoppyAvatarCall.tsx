@@ -34,127 +34,20 @@ export interface PoppyAvatarCallProps {
 }
 
 const STATUS_LABEL: Record<PoppyAvatarMode, string> = {
-  speaking: 'Hablando...',
-  listening: 'Te escucho...',
-  thinking: 'Pensando...',
+  speaking: 'Hablando',
+  listening: 'Escuchando',
+  thinking: 'Pensando',
   idle: 'Toca para hablar',
 };
 
 /**
- * 5-bar fluid voice equalizer bar animated on the UI thread via Reanimated.
- */
-const EqualizerBar: React.FC<{
-  index: number;
-  active: boolean;
-  reduceMotion: boolean;
-  color: string;
-}> = ({ index, active, reduceMotion, color }) => {
-  const heightScale = useSharedValue(0.35);
-
-  useEffect(() => {
-    cancelAnimation(heightScale);
-    if (!active || reduceMotion) {
-      heightScale.value = withTiming(active ? 0.65 : 0.3, { duration: 180 });
-      return;
-    }
-    const peak = index % 2 === 0 ? 1 : 0.85;
-    const min = 0.28;
-    const duration = 220 + (index % 3) * 70;
-    heightScale.value = withDelay(
-      index * 65,
-      withRepeat(
-        withSequence(
-          withTiming(peak, { duration, easing: Easing.inOut(Easing.sin) }),
-          withTiming(min, { duration, easing: Easing.inOut(Easing.sin) }),
-        ),
-        -1,
-        true,
-      ),
-    );
-  }, [active, heightScale, index, reduceMotion]);
-
-  const barStyle = useAnimatedStyle(() => ({
-    transform: [{ scaleY: heightScale.value }],
-  }));
-
-  return <Animated.View style={[styles.eqBar, { backgroundColor: color }, barStyle]} />;
-};
-
-/**
- * Subtle, non-blocking Siri-style luminous screen-edge glow when listening or speaking.
+ * Unslopped no-op: screen-edge neon glow removed per unslop craft pass.
  */
 export const SiriEdgeGlow: React.FC<{
   env: EnvMode;
   mode: PoppyAvatarMode;
   reduceMotion: boolean;
-}> = ({ env, mode, reduceMotion }) => {
-  const palette = getPalette(env);
-  const glowOpacity = useSharedValue(0);
-  const isGlowing = mode === 'listening' || mode === 'speaking';
-
-  useEffect(() => {
-    cancelAnimation(glowOpacity);
-    if (!isGlowing) {
-      glowOpacity.value = withTiming(0, { duration: 260 });
-      return;
-    }
-    if (reduceMotion) {
-      glowOpacity.value = 0.45;
-      return;
-    }
-    glowOpacity.value = withRepeat(
-      withSequence(
-        withTiming(0.75, { duration: 950, easing: Easing.inOut(Easing.sin) }),
-        withTiming(0.35, { duration: 950, easing: Easing.inOut(Easing.sin) }),
-      ),
-      -1,
-      true,
-    );
-  }, [glowOpacity, isGlowing, reduceMotion]);
-
-  const animatedGlowStyle = useAnimatedStyle(() => ({
-    opacity: glowOpacity.value,
-  }));
-
-  if (!isGlowing) {
-    return null;
-  }
-
-  return (
-    <Animated.View
-      pointerEvents="none"
-      style={[StyleSheet.absoluteFill, animatedGlowStyle]}
-    >
-      {/* Top edge luminous Siri tint */}
-      <View style={styles.edgeGlowTop} pointerEvents="none">
-        <Svg width="100%" height={42} preserveAspectRatio="none" viewBox="0 0 100 42">
-          <Defs>
-            <LinearGradient id="siriTopGrad" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor={palette.accent} stopOpacity="0.45" />
-              <Stop offset="0.55" stopColor={palette.petal} stopOpacity="0.18" />
-              <Stop offset="1" stopColor={palette.petal} stopOpacity="0" />
-            </LinearGradient>
-          </Defs>
-          <Rect x={0} y={0} width={100} height={42} fill="url(#siriTopGrad)" />
-        </Svg>
-      </View>
-
-      {/* Bottom edge luminous Siri tint */}
-      <View style={styles.edgeGlowBottom} pointerEvents="none">
-        <Svg width="100%" height={56} preserveAspectRatio="none" viewBox="0 0 100 56">
-          <Defs>
-            <LinearGradient id="siriBottomGrad" x1="0" y1="1" x2="0" y2="0">
-              <Stop offset="0" stopColor={palette.accent} stopOpacity="0.48" />
-              <Stop offset="0.55" stopColor={palette.petal} stopOpacity="0.2" />
-              <Stop offset="1" stopColor={palette.petal} stopOpacity="0" />
-            </LinearGradient>
-          </Defs>
-          <Rect x={0} y={0} width={100} height={56} fill="url(#siriBottomGrad)" />
-        </Svg>
-      </View>
-    </Animated.View>
-  );
-};
+}> = () => null;
 
 export const PoppyAvatarCall: React.FC<PoppyAvatarCallProps> = ({
   env,
@@ -555,48 +448,10 @@ export const PoppyAvatarCall: React.FC<PoppyAvatarCallProps> = ({
 
   return (
     <Animated.View style={[styles.wrapper, entranceStyle]} pointerEvents="box-none">
-      {/* Liquid Siri Aurora Halo — Layer 1 (clockwise) */}
-      <Animated.View pointerEvents="none" style={[styles.auroraHalo, haloCWStyle]}>
-        <Svg width={142} height={174} viewBox="0 0 142 174">
-          <Defs>
-            <LinearGradient id="auroraCW" x1="0" y1="0" x2="1" y2="1">
-              <Stop offset="0" stopColor={palette.accent} stopOpacity={isVoiceLive ? '0.68' : '0.32'} />
-              <Stop offset="0.5" stopColor={palette.petal} stopOpacity={isVoiceLive ? '0.42' : '0.18'} />
-              <Stop offset="1" stopColor={palette.cta} stopOpacity={isVoiceLive ? '0.58' : '0.24'} />
-            </LinearGradient>
-          </Defs>
-          <Rect x={7} y={7} width={128} height={160} rx={28} fill="url(#auroraCW)" />
-        </Svg>
-      </Animated.View>
-
-      {/* Liquid Siri Aurora Halo — Layer 2 (counter-clockwise) */}
-      <Animated.View pointerEvents="none" style={[styles.auroraHalo, haloCCWStyle]}>
-        <Svg width={142} height={174} viewBox="0 0 142 174">
-          <Defs>
-            <RadialGradient id="auroraCCW" cx="35%" cy="30%" r="65%">
-              <Stop offset="0" stopColor={palette.petal} stopOpacity={isVoiceLive ? '0.55' : '0.22'} />
-              <Stop offset="0.6" stopColor={palette.accent} stopOpacity={isVoiceLive ? '0.28' : '0.1'} />
-              <Stop offset="1" stopColor={palette.accent} stopOpacity="0" />
-            </RadialGradient>
-          </Defs>
-          <Circle cx={71} cy={87} r={70} fill="url(#auroraCCW)" />
-        </Svg>
-      </Animated.View>
-
-      {/* Listening pulse ring */}
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          styles.pulseRing,
-          { borderColor: palette.accent },
-          pulseRingStyle,
-        ]}
-      />
-
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel={`Amapola: ${STATUS_LABEL[mode]}. Toca para hablar o detener.`}
+        accessibilityLabel={`Amapola: ${STATUS_LABEL[mode]}. Toca para hablar o detener`}
         style={[
           styles.card,
           {
@@ -605,76 +460,6 @@ export const PoppyAvatarCall: React.FC<PoppyAvatarCallProps> = ({
           },
         ]}
       >
-        {/* 3 overlapping drifting ChatGPT Voice-mode aurora orbs behind character */}
-        <Animated.View pointerEvents="none" style={[styles.orbLayer, orb1Style]}>
-          <Svg width={96} height={96} viewBox="0 0 96 96">
-            <Defs>
-              <RadialGradient id="orb1Grad" cx="50%" cy="50%" r="50%">
-                <Stop offset="0" stopColor={palette.petal} stopOpacity="0.42" />
-                <Stop offset="1" stopColor={palette.petal} stopOpacity="0" />
-              </RadialGradient>
-            </Defs>
-            <Circle cx={48} cy={48} r={46} fill="url(#orb1Grad)" />
-          </Svg>
-        </Animated.View>
-
-        <Animated.View pointerEvents="none" style={[styles.orbLayer, orb2Style]}>
-          <Svg width={92} height={92} viewBox="0 0 92 92">
-            <Defs>
-              <RadialGradient id="orb2Grad" cx="50%" cy="50%" r="50%">
-                <Stop offset="0" stopColor={palette.accent} stopOpacity="0.34" />
-                <Stop offset="1" stopColor={palette.accent} stopOpacity="0" />
-              </RadialGradient>
-            </Defs>
-            <Circle cx={46} cy={46} r={44} fill="url(#orb2Grad)" />
-          </Svg>
-        </Animated.View>
-
-        <Animated.View pointerEvents="none" style={[styles.orbLayer, orb3Style]}>
-          <Svg width={84} height={84} viewBox="0 0 84 84">
-            <Defs>
-              <RadialGradient id="orb3Grad" cx="50%" cy="50%" r="50%">
-                <Stop offset="0" stopColor={palette.soft} stopOpacity="0.55" />
-                <Stop offset="1" stopColor={palette.soft} stopOpacity="0" />
-              </RadialGradient>
-            </Defs>
-            <Circle cx={42} cy={42} r={40} fill="url(#orb3Grad)" />
-          </Svg>
-        </Animated.View>
-
-        {/* Top row: live badge + sleek 5-bar pill voice equalizer */}
-        <View style={styles.topRow} pointerEvents="none">
-          <View style={[styles.liveBadge, { backgroundColor: palette.bg }]}>
-            <View
-              style={[
-                styles.liveDot,
-                { backgroundColor: mode === 'listening' ? '#d93829' : palette.accent },
-              ]}
-            />
-            <Text style={[styles.liveText, { color: palette.ink }]}>En vivo</Text>
-          </View>
-
-          <View style={[styles.eqPill, { backgroundColor: palette.bg }]}>
-            {[0, 1, 2, 3, 4].map((idx) => (
-              <EqualizerBar
-                key={idx}
-                index={idx}
-                active={isVoiceLive}
-                reduceMotion={reduceMotion}
-                color={mode === 'listening' ? '#d93829' : palette.accent}
-              />
-            ))}
-          </View>
-        </View>
-
-        {/* Thinking sparkles */}
-        <Animated.View
-          pointerEvents="none"
-          style={[styles.sparklesBadge, sparkleAnimatedStyle]}
-        >
-          <Text style={[styles.sparklesText, { color: palette.accent }]}>✦ ✧</Text>
-        </Animated.View>
-
         {/* Animated Poppy Character SVG */}
         <Animated.View style={[styles.avatarBox, headAnimatedStyle]}>
           <Svg width={104} height={112} viewBox="0 0 120 130">
