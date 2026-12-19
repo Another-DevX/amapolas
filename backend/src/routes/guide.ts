@@ -3,15 +3,21 @@ import { z } from 'zod';
 import type { AppConfig } from '../config.js';
 import {
   askGuide,
+  GuideHistoryTurnSchema,
   synthesizeSpanishTts,
   transcribeAudioBuffer,
+  type GuideHistoryTurn,
 } from '../services/guide.js';
 import { AppError } from '../types.js';
 import { getEnvHeader } from './helpers.js';
 
+const GuideHistoryArraySchema = z.array(GuideHistoryTurnSchema).max(6);
+
 const GuideTextSchema = z.object({
   text: z.string().trim().min(1).max(600),
   screen: z.string().trim().min(1).max(80).optional().default('home'),
+  history: GuideHistoryArraySchema.optional(),
+  practiceMode: z.boolean().optional().default(false),
   allowedTargets: z.array(z.string().min(1).max(80)).max(30).optional(),
   allowedFields: z.array(z.string().min(1).max(80)).max(30).optional(),
 });
@@ -40,6 +46,25 @@ function parseStringListField(raw: string): string[] | undefined {
   return undefined;
 }
 
+function parseHistoryField(raw: string): GuideHistoryTurn[] | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (!Array.isArray(parsed)) return undefined;
+    const sliced = parsed.slice(-6);
+    const validated = GuideHistoryArraySchema.safeParse(sliced);
+    return validated.success ? validated.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function parseBooleanField(raw: string): boolean {
+  const normalized = raw.trim().toLowerCase();
+  return normalized === 'true' || normalized === '1' || normalized === 'yes';
+}
+
 export function registerGuideRoutes(app: FastifyInstance, config: AppConfig): void {
   app.post('/guide/ask', async (request, reply) => {
     const env = getEnvHeader(request);
@@ -49,6 +74,8 @@ export function registerGuideRoutes(app: FastifyInstance, config: AppConfig): vo
       let screen = 'home';
       let audioBuffer: Buffer | null = null;
       let filename = 'clip.m4a';
+      let history: GuideHistoryTurn[] | undefined;
+      let practiceMode = false;
       let allowedTargets: string[] | undefined;
       let allowedFields: string[] | undefined;
 
@@ -59,6 +86,10 @@ export function registerGuideRoutes(app: FastifyInstance, config: AppConfig): vo
         } else if (typeof part.value === 'string') {
           if (part.fieldname === 'screen') {
             screen = part.value.slice(0, 80) || 'home';
+          } else if (part.fieldname === 'history') {
+            history = parseHistoryField(part.value);
+          } else if (part.fieldname === 'practiceMode') {
+            practiceMode = parseBooleanField(part.value);
           } else if (part.fieldname === 'allowedTargets') {
             allowedTargets = parseStringListField(part.value);
           } else if (part.fieldname === 'allowedFields') {
@@ -80,6 +111,8 @@ export function registerGuideRoutes(app: FastifyInstance, config: AppConfig): vo
           screen,
           env,
           config,
+          history,
+          practiceMode,
           allowedTargets,
           allowedFields,
         });
@@ -97,6 +130,8 @@ export function registerGuideRoutes(app: FastifyInstance, config: AppConfig): vo
         env,
         config,
         transcript,
+        history,
+        practiceMode,
         allowedTargets,
         allowedFields,
       });
@@ -116,6 +151,8 @@ export function registerGuideRoutes(app: FastifyInstance, config: AppConfig): vo
       screen: parsed.data.screen,
       env,
       config,
+      history: parsed.data.history,
+      practiceMode: parsed.data.practiceMode,
       allowedTargets: parsed.data.allowedTargets,
       allowedFields: parsed.data.allowedFields,
     });

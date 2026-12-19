@@ -423,17 +423,49 @@ describe('Amapolas Backend Pilot Suite', () => {
     expect(sanitized.actions[0]?.type).toBe('fill');
     expect(sanitized.actions[0]?.fillFields).toEqual({ amount: '15000' });
 
-    // Unreachable Ollama -> graceful local_fallback
+    // Unreachable Ollama -> graceful local_fallback with navigate + suggestedReplies
     const askRes = await bundle.app.inject({
       method: 'POST',
       url: '/guide/ask',
       headers: { 'x-env': 'practica' },
-      payload: { text: '¿Cómo cobro una venta?', screen: 'charge' },
+      payload: {
+        text: '¿Cómo cobro una venta?',
+        screen: 'home',
+        practiceMode: true,
+        history: [
+          { role: 'assistant', content: '¡Hola! ¿Qué quieres practicar hoy?' },
+        ],
+      },
     });
     expect(askRes.statusCode).toBe(200);
     const guide = askRes.json();
     expect(guide.source).toBe('local_fallback');
     expect(guide.env).toBe('practica');
     expect(guide.reply).toContain('PRÁCTICA');
+    expect(guide.actions).toEqual(
+      expect.arrayContaining([
+        { type: 'navigate', route: '/(app)/charge' },
+        { type: 'highlight', targetId: 'charge_amount_input' },
+      ]),
+    );
+    expect(Array.isArray(guide.suggestedReplies)).toBe(true);
+    expect(guide.suggestedReplies.length).toBeGreaterThan(0);
+
+    // Whitelisted navigate + suggestedReplies preserved by sanitizer
+    const navSanitized = sanitizeGuideResponse(
+      {
+        reply: 'Vamos a cobros.',
+        needsClarification: false,
+        actions: [
+          { type: 'navigate', route: '/(app)/charge' },
+          { type: 'navigate', route: '/(auth)/login' as unknown as '/(app)/charge' },
+        ],
+        suggestedReplies: ['Cobrar 15 mil', 'Generar QR'],
+      },
+      'practica',
+      'ollama',
+    );
+    expect(navSanitized.actions).toEqual([{ type: 'navigate', route: '/(app)/charge' }]);
+    expect(navSanitized.suggestedReplies).toEqual(['Cobrar 15 mil', 'Generar QR']);
   });
 });
