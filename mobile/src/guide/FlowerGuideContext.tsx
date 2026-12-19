@@ -12,6 +12,7 @@ import { AccessibilityInfo } from 'react-native';
 import { POINTER_DURATION_MS } from './GuideCursorOverlay';
 import { guideReducer, initialGuideState, type GuideAction } from './guideReducer';
 import {
+  PRACTICE_SUGGESTED_REPLIES,
   PRACTICE_TOURS,
   type PracticeCheckpoint,
   type PracticeTourStep,
@@ -189,7 +190,9 @@ export const FlowerGuideProvider: React.FC<FlowerGuideProviderProps> = ({ childr
       pointerTimerRef.current = null;
     }
     const steps = PRACTICE_TOURS[checkpoint] ?? PRACTICE_TOURS.home;
+    const suggested = PRACTICE_SUGGESTED_REPLIES[checkpoint] ?? PRACTICE_SUGGESTED_REPLIES.home;
     dispatch({ type: 'CLOSE_GUIDE' });
+    dispatch({ type: 'CLEAR_CONVERSATION', suggestedReplies: suggested });
     setPracticeTour({
       checkpoint,
       stepIndex: 0,
@@ -237,7 +240,9 @@ export const FlowerGuideProvider: React.FC<FlowerGuideProviderProps> = ({ childr
 
   const exitPracticeTour = useCallback(() => {
     setPracticeTour(null);
+    dispatch({ type: 'SET_HANDS_FREE', enabled: false });
     dispatch({ type: 'CLEAR_POINTER' });
+    dispatch({ type: 'CLEAR_CONVERSATION' });
   }, []);
 
   const nextRequestId = useCallback(() => {

@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import * as Linking from 'expo-linking';
 import { AmapolasApiClient } from '../api/client';
 import { EnvMode } from '../theme/tokens';
@@ -16,6 +17,7 @@ import { TurnkeyProviderMode, useTurnkeyBridge } from './TurnkeyBridge';
 export interface SessionContextValue {
   session: PersistedSession | null;
   isLoading: boolean;
+  isSwitchingEnv: boolean;
   env: EnvMode;
   providerMode: TurnkeyProviderMode;
   envDiscrepancyError: string | null;
@@ -31,10 +33,12 @@ export interface SessionContextValue {
 const SessionContext = createContext<SessionContextValue | null>(null);
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
+  const queryClient = useQueryClient();
   const { providerMode, loginWithGoogleWallet, signXdrWithWallet, logoutWallet } =
     useTurnkeyBridge();
   const [session, setSession] = useState<PersistedSession | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isSwitchingEnv, setIsSwitchingEnv] = useState(false);
   const [envDiscrepancyError, setEnvDiscrepancyError] = useState<string | null>(null);
 
   const env: EnvMode = session?.env ?? 'real';
@@ -93,11 +97,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const switchEnv = useCallback(
     async (nextEnv: EnvMode) => {
-      if (!session || session.env === nextEnv) return;
-      const optimistic: PersistedSession = { ...session, env: nextEnv };
-      setSession(optimistic);
+      if (!session || session.env === nextEnv || isSwitchingEnv) return;
+      setIsSwitchingEnv(true);
       setEnvDiscrepancyError(null);
-      await persistSession(optimistic).catch(() => {});
+      await queryClient.cancelQueries().catch(() => {});
 
       try {
         const synced = await completeBackendAuthSession(
@@ -111,12 +114,20 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           },
           signXdrWithWallet,
         );
+        // Atomic update: userId and env always change together
         setSession(synced);
+        queryClient.removeQueries();
       } catch {
-        // Keep optimistic local env switch if backend is unreachable
+        // Keep local env switch if backend is unreachable
+        const fallback: PersistedSession = { ...session, env: nextEnv };
+        setSession(fallback);
+        await persistSession(fallback).catch(() => {});
+        queryClient.removeQueries();
+      } finally {
+        setIsSwitchingEnv(false);
       }
     },
-    [session, signXdrWithWallet],
+    [isSwitchingEnv, queryClient, session, signXdrWithWallet],
   );
 
   const apiClient = useMemo(() => {
@@ -151,6 +162,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     () => ({
       session,
       isLoading,
+      isSwitchingEnv,
       env,
       providerMode,
       envDiscrepancyError,
@@ -165,6 +177,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     [
       session,
       isLoading,
+      isSwitchingEnv,
       env,
       providerMode,
       envDiscrepancyError,

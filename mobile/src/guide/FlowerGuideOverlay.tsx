@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { AudioModule, RecordingPresets, useAudioRecorder } from 'expo-audio';
 import { File } from 'expo-file-system';
+import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BigButton } from '../components/BigButton';
 import { ListRow } from '../components/ListRow';
@@ -27,12 +28,18 @@ import {
   type LocalQuickOption,
 } from './localScripts';
 import { speakWithNeuralTts, stopNeuralTts } from './neuralTts';
+import {
+  PoppyAvatarCall,
+  SiriEdgeGlow,
+  type PoppyAvatarMode,
+} from './PoppyAvatarCall';
 import { PoppyIcon } from './PoppyIcon';
 import { screenIdToCheckpoint } from './practiceTours';
 import { isForbiddenGuideTarget } from './safety';
 import type { NormalizedGuideReply, PendingFill } from './types';
 
 const MAX_RECORDING_MS = 15_000;
+const HANDS_FREE_RECORDING_MS = 6_500;
 
 /**
  * Exact waveform bar heights ported from Amapolas-A37/views.cjs `voice`.
@@ -69,6 +76,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
     exitPracticeTour,
   } = useFlowerGuideInternal();
 
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   const palette = getPalette(env);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
@@ -76,14 +84,29 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [questionText, setQuestionText] = useState('');
   const [showTextInput, setShowTextInput] = useState(false);
+  const [showPracticeInput, setShowPracticeInput] = useState(false);
   const [isEditingFill, setIsEditingFill] = useState(false);
   const [editFillDraft, setEditFillDraft] = useState('');
   const [isMuted, setIsMuted] = useState(false);
   const [floatingTip, setFloatingTip] = useState<string | null>(null);
   const [voiceErrorNote, setVoiceErrorNote] = useState<string | null>(null);
+  const [recordCountdownSec, setRecordCountdownSec] = useState<number | null>(null);
 
   const recordTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const navPointerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const startRecordingRef = useRef<() => Promise<void>>(async () => {});
+  const handsFreeRef = useRef(state.handsFreeMode);
+  const practiceTourRef = useRef(practiceTour);
+
+  useEffect(() => {
+    handsFreeRef.current = state.handsFreeMode;
+  }, [state.handsFreeMode]);
+
+  useEffect(() => {
+    practiceTourRef.current = practiceTour;
+  }, [practiceTour]);
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -107,13 +130,19 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
       if (recordTimerRef.current) {
         clearTimeout(recordTimerRef.current);
       }
+      if (countdownIntervalRef.current) {
+        clearInterval(countdownIntervalRef.current);
+      }
+      if (navPointerTimerRef.current) {
+        clearTimeout(navPointerTimerRef.current);
+      }
       abortControllerRef.current?.abort();
       stopNeuralTts();
     };
   }, []);
 
   const speakText = useCallback(
-    (text: string) => {
+    (text: string, options?: { autoListenAfter?: boolean }) => {
       stopNeuralTts();
       if (isMuted || !text.trim()) {
         return;
@@ -122,6 +151,15 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
         baseUrl: apiBaseUrl,
         onStart: () => dispatch({ type: 'SET_SPEAKING', speaking: true }),
         onDone: () => dispatch({ type: 'SET_SPEAKING', speaking: false }),
+        onFinish: () => {
+          if (
+            options?.autoListenAfter &&
+            handsFreeRef.current &&
+            practiceTourRef.current
+          ) {
+            void startRecordingRef.current();
+          }
+        },
       });
     },
     [apiBaseUrl, dispatch, isMuted],
@@ -132,12 +170,12 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
     dispatch({ type: 'SET_SPEAKING', speaking: false });
   }, [dispatch]);
 
-  // Automatically narrate each step of Guided Practice Mode with Colombian neural TTS
+  // Automatically narrate the opening greeting of Guided Practice Mode with Colombian neural TTS
   useEffect(() => {
     if (!practiceTour) return;
     const step = practiceTour.steps[practiceTour.stepIndex];
     if (step?.spokenText) {
-      speakText(step.spokenText);
+      speakText(step.spokenText, { autoListenAfter: true });
     }
   }, [practiceTour, speakText]);
 
@@ -160,28 +198,54 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
         }
       }
 
+      const willNavigate = Boolean(reply.navigateRoute);
+
       dispatch({
         type: 'RECEIVE_RESPONSE',
         requestId,
         responseText: reply.responseText,
         transcript: reply.transcript,
-        pointerTargetId: reply.pointerTargetId,
+        pointerTargetId: willNavigate ? null : reply.pointerTargetId,
+        navigateRoute: reply.navigateRoute ?? null,
+        suggestedReplies: reply.suggestedReplies,
         clarificationPrompt: reply.clarificationPrompt,
         pendingFill,
         source: reply.source,
       });
 
-      if (reply.pointerTargetId && !isForbiddenGuideTarget(reply.pointerTargetId)) {
-        schedulePointerClear();
-        if (!pendingFill) {
-          setFloatingTip(reply.responseText);
-          dispatch({ type: 'CLOSE_GUIDE' });
+      if (reply.navigateRoute) {
+        try {
+          router.push(reply.navigateRoute as never);
+        } catch {
+          // ignore invalid route
+        }
+        if (navPointerTimerRef.current) {
+          clearTimeout(navPointerTimerRef.current);
+        }
+        if (reply.pointerTargetId && !isForbiddenGuideTarget(reply.pointerTargetId)) {
+          const targetToPoint = reply.pointerTargetId;
+          navPointerTimerRef.current = setTimeout(() => {
+            dispatch({ type: 'SET_POINTER', targetId: targetToPoint });
+            if (!practiceTourRef.current) {
+              schedulePointerClear();
+            }
+          }, 400);
+        }
+      } else if (reply.pointerTargetId && !isForbiddenGuideTarget(reply.pointerTargetId)) {
+        if (!practiceTourRef.current) {
+          schedulePointerClear();
+          if (!pendingFill) {
+            setFloatingTip(reply.responseText);
+            dispatch({ type: 'CLOSE_GUIDE' });
+          }
         }
       }
 
-      speakText(reply.responseText);
+      speakText(reply.responseText, {
+        autoListenAfter: Boolean(practiceTourRef.current),
+      });
     },
-    [dispatch, getFieldHandler, schedulePointerClear, speakText, state.allowedFields],
+    [dispatch, getFieldHandler, router, schedulePointerClear, speakText, state.allowedFields],
   );
 
   const handleQuickOption = useCallback(
@@ -205,54 +269,83 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
     [dispatch, nextRequestId, schedulePointerClear, speakText],
   );
 
+  const sendConversationalPrompt = useCallback(
+    async (rawText: string) => {
+      const trimmed = rawText.trim();
+      if (!trimmed) {
+        return;
+      }
+
+      stopSpeech();
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      const nextHistory = [
+        ...state.conversationHistory,
+        { role: 'user' as const, content: trimmed },
+      ].slice(-6);
+      dispatch({ type: 'APPEND_TURN', turn: { role: 'user', content: trimmed } });
+
+      const requestId = nextRequestId();
+      dispatch({ type: 'START_REQUEST', requestId });
+
+      try {
+        const reply = await askGuideText({
+          baseUrl: apiBaseUrl,
+          env,
+          userId,
+          screenId: state.screenId,
+          question: trimmed,
+          allowedTargets: state.allowedTargets,
+          allowedFields: state.allowedFields,
+          history: nextHistory,
+          practiceMode: Boolean(practiceTourRef.current) || env === 'practica',
+          signal: controller.signal,
+        });
+        handleNormalizedReply(requestId, {
+          ...reply,
+          transcript: reply.transcript ?? trimmed,
+        });
+        setQuestionText('');
+      } catch {
+        const fallback = getOfflineFallbackAnswer(state.screenId, trimmed);
+        handleNormalizedReply(requestId, fallback);
+      }
+    },
+    [
+      apiBaseUrl,
+      dispatch,
+      env,
+      handleNormalizedReply,
+      nextRequestId,
+      state.allowedFields,
+      state.allowedTargets,
+      state.conversationHistory,
+      state.screenId,
+      stopSpeech,
+      userId,
+    ],
+  );
+
   const handleAskText = useCallback(async () => {
-    const trimmed = questionText.trim();
-    if (!trimmed) {
-      return;
-    }
+    await sendConversationalPrompt(questionText);
+  }, [questionText, sendConversationalPrompt]);
 
-    abortControllerRef.current?.abort();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
-    const requestId = nextRequestId();
-    dispatch({ type: 'START_REQUEST', requestId });
-
-    try {
-      const reply = await askGuideText({
-        baseUrl: apiBaseUrl,
-        env,
-        userId,
-        screenId: state.screenId,
-        question: trimmed,
-        allowedTargets: state.allowedTargets,
-        allowedFields: state.allowedFields,
-        signal: controller.signal,
-      });
-      handleNormalizedReply(requestId, reply);
-      setQuestionText('');
-    } catch {
-      const fallback = getOfflineFallbackAnswer(state.screenId, trimmed);
-      handleNormalizedReply(requestId, fallback);
-    }
-  }, [
-    apiBaseUrl,
-    dispatch,
-    env,
-    handleNormalizedReply,
-    nextRequestId,
-    questionText,
-    state.allowedFields,
-    state.allowedTargets,
-    state.screenId,
-    userId,
-  ]);
-
-  const stopRecordingAndSend = useCallback(async () => {
+  const clearRecordTimers = useCallback(() => {
     if (recordTimerRef.current) {
       clearTimeout(recordTimerRef.current);
       recordTimerRef.current = null;
     }
+    if (countdownIntervalRef.current) {
+      clearInterval(countdownIntervalRef.current);
+      countdownIntervalRef.current = null;
+    }
+    setRecordCountdownSec(null);
+  }, []);
+
+  const stopRecordingAndSend = useCallback(async () => {
+    clearRecordTimers();
 
     dispatch({ type: 'STOP_RECORDING' });
 
@@ -292,10 +385,13 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
         audioUri,
         allowedTargets: state.allowedTargets,
         allowedFields: state.allowedFields,
+        history: state.conversationHistory,
+        practiceMode: Boolean(practiceTourRef.current) || env === 'practica',
         signal: controller.signal,
       });
       handleNormalizedReply(requestId, reply);
-    } catch {
+    } catch (err) {
+      console.warn('[guide] recording error:', err);
       setVoiceErrorNote('No pude conectar el micrófono o el servidor de voz.');
       dispatch({
         type: 'RECEIVE_RESPONSE',
@@ -325,30 +421,25 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
     recorder,
     state.allowedFields,
     state.allowedTargets,
+    state.conversationHistory,
     state.screenId,
     userId,
   ]);
 
   const cancelRecording = useCallback(async () => {
-    if (recordTimerRef.current) {
-      clearTimeout(recordTimerRef.current);
-      recordTimerRef.current = null;
-    }
+    clearRecordTimers();
     dispatch({ type: 'STOP_RECORDING' });
     try {
       await recorder.stop();
     } catch {
       // ignore
     }
-  }, [dispatch, recorder]);
+  }, [clearRecordTimers, dispatch, recorder]);
 
-  const handleToggleRecording = useCallback(async () => {
-    if (state.status === 'recording') {
-      await stopRecordingAndSend();
-      return;
-    }
-
+  const startRecording = useCallback(async () => {
+    stopNeuralTts();
     stopSpeech();
+    clearRecordTimers();
     try {
       const perm = await AudioModule.requestRecordingPermissionsAsync();
       if (!perm.granted) {
@@ -373,23 +464,36 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
       await recorder.prepareToRecordAsync();
       recorder.record();
 
+      const durationMs = handsFreeRef.current ? HANDS_FREE_RECORDING_MS : MAX_RECORDING_MS;
+      const endsAt = Date.now() + durationMs;
+      setRecordCountdownSec(Math.ceil(durationMs / 1000));
+      countdownIntervalRef.current = setInterval(() => {
+        const remaining = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+        setRecordCountdownSec(remaining);
+      }, 500);
+
       recordTimerRef.current = setTimeout(() => {
         void stopRecordingAndSend();
-      }, MAX_RECORDING_MS);
-    } catch {
+      }, durationMs);
+    } catch (err) {
+      console.warn('[guide] recording error:', err);
+      clearRecordTimers();
       dispatch({ type: 'STOP_RECORDING' });
       setVoiceErrorNote('No pude conectar el micrófono o el servidor de voz.');
     }
-  }, [
-    dispatch,
-    handleNormalizedReply,
-    nextRequestId,
-    recorder,
-    state.screenId,
-    state.status,
-    stopRecordingAndSend,
-    stopSpeech,
-  ]);
+  }, [clearRecordTimers, dispatch, nextRequestId, recorder, stopRecordingAndSend, stopSpeech]);
+
+  useEffect(() => {
+    startRecordingRef.current = startRecording;
+  }, [startRecording]);
+
+  const handleToggleRecording = useCallback(async () => {
+    if (state.status === 'recording') {
+      await stopRecordingAndSend();
+      return;
+    }
+    await startRecording();
+  }, [startRecording, state.status, stopRecordingAndSend]);
 
   const handleApplyPendingFill = useCallback(() => {
     if (!state.pendingFill) {
@@ -445,8 +549,23 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
   const sheetTitle = SCREEN_GUIDE_TITLE[state.screenId] ?? '¿Qué necesitas?';
   const bottomOffset = Math.max(insets.bottom, 10) + keyboardHeight;
 
+  const avatarMode: PoppyAvatarMode =
+    state.status === 'recording'
+      ? 'listening'
+      : state.status === 'speaking'
+        ? 'speaking'
+        : state.status === 'thinking'
+          ? 'thinking'
+          : 'idle';
+  const showAvatarCall = Boolean(practiceTour) || avatarMode !== 'idle';
+
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+      {/* Subtle Siri-style screen-edge luminous glow when listening or speaking */}
+      {showAvatarCall ? (
+        <SiriEdgeGlow env={env} mode={avatarMode} reduceMotion={reduceMotion} />
+      ) : null}
+
       {/* Fullscreen visual pointer overlay — NEVER captures touches */}
       <GuideCursorOverlay
         rect={activeRect}
@@ -454,7 +573,30 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
         env={env}
       />
 
-      {/* Compact floating Practice Tour HUD when Guided Practice Mode is active */}
+      {/* Floating Video-Call PiP Avatar ("Amapola") */}
+      {showAvatarCall ? (
+        <View
+          style={{
+            position: 'absolute',
+            top: insets.top + 104,
+            right: 14,
+            zIndex: 45,
+          }}
+          pointerEvents="box-none"
+        >
+          <PoppyAvatarCall
+            env={env}
+            mode={avatarMode}
+            reduceMotion={reduceMotion}
+            onPress={() => {
+              hapticLight();
+              void handleToggleRecording();
+            }}
+          />
+        </View>
+      ) : null}
+
+      {/* Compact Interactive Conversational Practice HUD when Guided Practice Mode is active */}
       {!state.isOpen && practiceTour ? (
         <View
           style={[
@@ -471,81 +613,233 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
           <View style={styles.practiceHudHeader}>
             <View style={[styles.practiceStepBadge, { backgroundColor: palette.soft }]}>
               <Text style={[styles.practiceStepText, { color: palette.accent }]}>
-                Práctica · Paso {practiceTour.stepIndex + 1}/{practiceTour.steps.length}
+                Práctica guiada · En vivo
               </Text>
             </View>
+
             <Pressable
               onPress={() => {
                 hapticLight();
-                stopSpeech();
-                exitPracticeTour();
-                onSwitchEnv?.('real');
+                dispatch({ type: 'SET_HANDS_FREE', enabled: !state.handsFreeMode });
               }}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Salir de práctica guiada"
+              style={[
+                styles.handsFreeChip,
+                {
+                  backgroundColor: state.handsFreeMode ? palette.accent : palette.light,
+                  borderColor: state.handsFreeMode ? palette.accent : palette.line,
+                },
+              ]}
+              hitSlop={6}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: state.handsFreeMode }}
+              accessibilityLabel="Modo manos libres"
             >
-              <Text style={[styles.practiceExitLink, { color: palette.accent }]}>
-                Salir
+              <Text
+                style={[
+                  styles.handsFreeChipText,
+                  { color: state.handsFreeMode ? '#ffffff' : palette.ink },
+                ]}
+              >
+                {state.handsFreeMode ? 'Manos libres · Sí' : 'Manos libres'}
               </Text>
             </Pressable>
           </View>
 
+          {state.transcript ? (
+            <Text
+              style={[styles.practiceTranscriptLine, { color: palette.ink }]}
+              numberOfLines={2}
+              maxFontSizeMultiplier={1.8}
+            >
+              <Text style={styles.practiceSpeakerLabel}>Tú: </Text>
+              {state.transcript}
+            </Text>
+          ) : null}
+
           <Text
             style={[styles.practiceHudBody, { color: palette.ink }]}
-            maxFontSizeMultiplier={2}
+            maxFontSizeMultiplier={1.8}
           >
-            {practiceTour.steps[practiceTour.stepIndex]?.spokenText}
+            <Text style={[styles.practiceSpeakerLabel, { color: palette.accent }]}>
+              Amapola:{' '}
+            </Text>
+            {state.status === 'recording'
+              ? state.handsFreeMode && recordCountdownSec !== null
+                ? `Te escucho… ${recordCountdownSec}s · Toca para enviar`
+                : 'Te escucho… toca Enviar ya cuando termines.'
+              : state.status === 'thinking'
+                ? 'Pensando…'
+                : state.responseText ??
+                  practiceTour.steps[practiceTour.stepIndex]?.spokenText}
           </Text>
+
+          {voiceErrorNote ? (
+            <Text style={[styles.voiceErrorText, { color: palette.accent }]}>
+              {voiceErrorNote}
+            </Text>
+          ) : null}
+
+          {/* Inline draft fill / undo chip */}
+          {state.pendingFill ? (
+            <View style={[styles.inlineFillRow, { backgroundColor: palette.soft }]}>
+              <Text
+                style={[styles.inlineFillText, { color: palette.ink }]}
+                numberOfLines={1}
+              >
+                Borrador {state.pendingFill.field}: {state.pendingFill.newValue}
+              </Text>
+              <Pressable
+                onPress={() => {
+                  hapticLight();
+                  handleApplyPendingFill();
+                }}
+                style={[styles.inlineFillBtn, { backgroundColor: palette.cta }]}
+                accessibilityRole="button"
+              >
+                <Text style={styles.inlineFillBtnText}>Aplicar borrador</Text>
+              </Pressable>
+            </View>
+          ) : state.lastAppliedFill ? (
+            <View style={[styles.inlineFillRow, { backgroundColor: palette.light }]}>
+              <Text
+                style={[styles.inlineFillText, { color: palette.ink }]}
+                numberOfLines={1}
+              >
+                Aplicado en {state.lastAppliedFill.field}
+              </Text>
+              <Pressable
+                onPress={() => {
+                  hapticLight();
+                  handleUndoLastFill();
+                }}
+                style={[
+                  styles.inlineFillBtn,
+                  { backgroundColor: palette.bg, borderColor: palette.accent, borderWidth: 1.5 },
+                ]}
+                accessibilityRole="button"
+              >
+                <Text style={[styles.inlineFillBtnText, { color: palette.accent }]}>
+                  Deshacer
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
+
+          {/* Horizontal scrollable suggested reply chips */}
+          {state.suggestedReplies.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.suggestedChipsRow}
+            >
+              {state.suggestedReplies.map((chip) => (
+                <Pressable
+                  key={chip}
+                  onPress={() => {
+                    hapticLight();
+                    void sendConversationalPrompt(chip);
+                  }}
+                  style={[
+                    styles.suggestedChip,
+                    { backgroundColor: palette.light, borderColor: palette.line },
+                  ]}
+                  accessibilityRole="button"
+                >
+                  <Text style={[styles.suggestedChipText, { color: palette.ink }]}>
+                    {chip}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          ) : null}
+
+          {/* Compact inline text input when Escribir is toggled */}
+          {showPracticeInput ? (
+            <View style={styles.inputRow}>
+              <TextInput
+                value={questionText}
+                onChangeText={setQuestionText}
+                placeholder="Pregúntale a Amapola..."
+                placeholderTextColor={palette.ink}
+                style={[
+                  styles.practiceTextInput,
+                  {
+                    color: palette.ink,
+                    borderColor: palette.line,
+                    backgroundColor: palette.light,
+                  },
+                ]}
+                returnKeyType="send"
+                onSubmitEditing={() => {
+                  setShowPracticeInput(false);
+                  void handleAskText();
+                }}
+              />
+              <Pressable
+                onPress={() => {
+                  setShowPracticeInput(false);
+                  void handleAskText();
+                }}
+                style={[styles.practiceSendBtn, { backgroundColor: palette.cta }]}
+                accessibilityRole="button"
+                accessibilityLabel="Enviar pregunta"
+              >
+                <Text style={styles.sendBtnText}>Ir</Text>
+              </Pressable>
+            </View>
+          ) : null}
 
           <View style={styles.practicePillRow}>
             <Pressable
               onPress={() => {
                 hapticLight();
-                const isLast = practiceTour.stepIndex >= practiceTour.steps.length - 1;
-                if (isLast) {
-                  stopSpeech();
-                  exitPracticeTour();
-                  onSwitchEnv?.('real');
-                } else {
-                  nextPracticeStep();
-                }
-              }}
-              style={[styles.practicePillPrimary, { backgroundColor: palette.cta }]}
-              accessibilityRole="button"
-            >
-              <Text style={styles.practicePillPrimaryText}>
-                {practiceTour.stepIndex >= practiceTour.steps.length - 1
-                  ? 'Listo'
-                  : 'Siguiente'}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => {
-                hapticLight();
-                const txt = practiceTour.steps[practiceTour.stepIndex]?.spokenText;
-                if (txt) speakText(txt);
-              }}
-              style={[styles.practicePillSecondary, { borderColor: palette.line }]}
-              accessibilityRole="button"
-            >
-              <Text style={[styles.practicePillSecondaryText, { color: palette.ink }]}>
-                Repetir
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => {
-                hapticLight();
-                dispatch({ type: 'OPEN_GUIDE' });
                 void handleToggleRecording();
               }}
+              style={[
+                styles.practicePillPrimary,
+                {
+                  backgroundColor:
+                    state.status === 'recording' ? palette.accent : palette.cta,
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={
+                state.status === 'recording' ? 'Enviar grabación ya' : 'Hablar con Amapola'
+              }
+            >
+              <Text style={styles.practicePillPrimaryText}>
+                {state.status === 'recording' ? 'Enviar ya' : 'Hablar'}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                setShowPracticeInput((prev) => !prev);
+              }}
               style={[styles.practicePillSecondary, { borderColor: palette.line }]}
               accessibilityRole="button"
             >
               <Text style={[styles.practicePillSecondaryText, { color: palette.ink }]}>
-                Hablar
+                Escribir
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                stopSpeech();
+                void cancelRecording();
+                setShowPracticeInput(false);
+                exitPracticeTour();
+                onSwitchEnv?.('real');
+              }}
+              style={[styles.practicePillSecondary, { borderColor: palette.accent }]}
+              accessibilityRole="button"
+              accessibilityLabel="Salir de práctica guiada"
+            >
+              <Text style={[styles.practicePillSecondaryText, { color: palette.accent }]}>
+                Salir
               </Text>
             </Pressable>
           </View>
@@ -1247,5 +1541,84 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.serif,
     fontSize: 15,
     fontWeight: '700',
+  },
+  handsFreeChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1.5,
+  },
+  handsFreeChipText: {
+    fontFamily: FONTS.sans,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  practiceTranscriptLine: {
+    fontFamily: FONTS.sans,
+    fontSize: 14,
+    lineHeight: 19,
+    opacity: 0.85,
+  },
+  practiceSpeakerLabel: {
+    fontWeight: '700',
+  },
+  inlineFillRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 12,
+  },
+  inlineFillText: {
+    flex: 1,
+    fontFamily: FONTS.sans,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  inlineFillBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 10,
+  },
+  inlineFillBtnText: {
+    fontFamily: FONTS.serif,
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  suggestedChipsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingVertical: 2,
+  },
+  suggestedChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1.5,
+  },
+  suggestedChipText: {
+    fontFamily: FONTS.sans,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  practiceTextInput: {
+    flex: 1,
+    minHeight: 42,
+    borderWidth: 1.5,
+    borderRadius: 11,
+    paddingHorizontal: 12,
+    fontFamily: FONTS.sans,
+    fontSize: 15,
+  },
+  practiceSendBtn: {
+    minWidth: 46,
+    minHeight: 42,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
   },
 });

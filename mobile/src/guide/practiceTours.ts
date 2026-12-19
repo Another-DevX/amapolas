@@ -108,6 +108,39 @@ export const PRACTICE_TOURS: Record<PracticeCheckpoint, PracticeTourStep[]> = {
   ],
 };
 
+export const PRACTICE_SUGGESTED_REPLIES: Record<PracticeCheckpoint, string[]> = {
+  home: [
+    'Practicar cobro de $15.000',
+    'Muéstrame cómo enviar',
+    '¿Cómo aparto plata?',
+  ],
+  charge: [
+    'Cobrar $25.000 por arepas',
+    '¿Cómo muestro el QR?',
+    'Volver al inicio',
+  ],
+  send: [
+    'Enviar $10.000 a María',
+    '¿Cómo reviso antes de firmar?',
+    'Ir a cobrar',
+  ],
+  pockets: [
+    'Apartar $50.000 para arriendo',
+    '¿Puedo sacar plata del apartado?',
+    'Volver al inicio',
+  ],
+  history: [
+    '¿Cómo veo solo mis cobros?',
+    '¿Dónde está el recibo?',
+    'Practicar un cobro',
+  ],
+  cash: [
+    'Retirar $30.000 en efectivo',
+    '¿Cómo ingreso efectivo?',
+    'Volver al inicio',
+  ],
+};
+
 export function screenIdToCheckpoint(screenId: GuideScreenId): PracticeCheckpoint {
   switch (screenId) {
     case 'charge':

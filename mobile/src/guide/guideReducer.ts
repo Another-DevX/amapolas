@@ -1,10 +1,13 @@
 import { filterAllowedFields, filterAllowedTargets, isForbiddenGuideTarget } from './safety';
 import type {
+  GuideConversationTurn,
   GuideScreenId,
   GuideSource,
   GuideState,
   PendingFill,
 } from './types';
+
+const MAX_HISTORY_TURNS = 6;
 
 export const initialGuideState: GuideState = {
   isOpen: false,
@@ -21,6 +24,10 @@ export const initialGuideState: GuideState = {
   pendingFill: null,
   lastAppliedFill: null,
   source: 'local',
+  conversationHistory: [],
+  suggestedReplies: [],
+  navigateRoute: null,
+  handsFreeMode: true,
 };
 
 export type GuideAction =
@@ -43,10 +50,16 @@ export type GuideAction =
       responseText: string;
       transcript?: string | null;
       pointerTargetId?: string | null;
+      navigateRoute?: string | null;
+      suggestedReplies?: string[];
       clarificationPrompt?: string | null;
       pendingFill?: PendingFill | null;
       source: GuideSource;
     }
+  | { type: 'APPEND_TURN'; turn: GuideConversationTurn }
+  | { type: 'CLEAR_CONVERSATION'; suggestedReplies?: string[] }
+  | { type: 'SET_HANDS_FREE'; enabled: boolean }
+  | { type: 'SET_SUGGESTED_REPLIES'; replies: string[] }
   | {
       type: 'REQUEST_ERROR';
       requestId: number;
@@ -196,15 +209,59 @@ export function guideReducer(state: GuideState, action: GuideAction): GuideState
       }
       const safePointer = sanitizePointerTarget(action.pointerTargetId, state.allowedTargets);
       const safeFill = sanitizePendingFill(action.pendingFill, state.allowedFields);
+      const nextHistory = [
+        ...state.conversationHistory,
+        ...(action.transcript
+          ? [{ role: 'user' as const, content: action.transcript }]
+          : []),
+        { role: 'assistant' as const, content: action.responseText },
+      ].slice(-MAX_HISTORY_TURNS);
       return {
         ...state,
         status: 'idle',
         responseText: action.responseText,
         transcript: action.transcript ?? state.transcript,
         activePointerTargetId: safePointer,
+        navigateRoute: action.navigateRoute ?? null,
+        suggestedReplies: action.suggestedReplies ?? state.suggestedReplies,
         clarificationPrompt: action.clarificationPrompt ?? null,
         pendingFill: safeFill,
         source: action.source,
+        conversationHistory: nextHistory,
+      };
+    }
+
+    case 'APPEND_TURN': {
+      return {
+        ...state,
+        conversationHistory: [...state.conversationHistory, action.turn].slice(-MAX_HISTORY_TURNS),
+      };
+    }
+
+    case 'CLEAR_CONVERSATION': {
+      return {
+        ...state,
+        conversationHistory: [],
+        responseText: null,
+        transcript: null,
+        clarificationPrompt: null,
+        pendingFill: null,
+        navigateRoute: null,
+        suggestedReplies: action.suggestedReplies ?? [],
+      };
+    }
+
+    case 'SET_HANDS_FREE': {
+      return {
+        ...state,
+        handsFreeMode: action.enabled,
+      };
+    }
+
+    case 'SET_SUGGESTED_REPLIES': {
+      return {
+        ...state,
+        suggestedReplies: action.replies,
       };
     }
 

@@ -1,13 +1,16 @@
 import { AudioModule, createAudioPlayer, type AudioPlayer } from 'expo-audio';
-import { File, Paths } from 'expo-file-system';
 import * as Speech from 'expo-speech';
 import { getDefaultApiBaseUrl } from '../api/client';
 
 let activePlayer: AudioPlayer | null = null;
-let activeTempFile: File | null = null;
-let activePlaybackToken = 0;
+let activeSafetyTimer: ReturnType<typeof setTimeout> | null = null;
+let currentGen = 0;
 
 function cleanupActiveAudio(): void {
+  if (activeSafetyTimer) {
+    clearTimeout(activeSafetyTimer);
+    activeSafetyTimer = null;
+  }
   if (activePlayer) {
     try {
       activePlayer.pause();
@@ -17,20 +20,10 @@ function cleanupActiveAudio(): void {
     }
     activePlayer = null;
   }
-  if (activeTempFile) {
-    try {
-      if (activeTempFile.exists) {
-        activeTempFile.delete();
-      }
-    } catch {
-      // ignore cleanup errors
-    }
-    activeTempFile = null;
-  }
 }
 
 export function stopNeuralTts(): void {
-  activePlaybackToken += 1;
+  currentGen += 1;
   cleanupActiveAudio();
   try {
     Speech.stop();
@@ -43,11 +36,14 @@ export interface SpeakNeuralTtsOptions {
   baseUrl?: string;
   onStart?: () => void;
   onDone?: () => void;
+  onFinish?: () => void;
 }
 
 /**
- * Speaks Colombian Spanish text using the backend neural TTS endpoint (`POST /guide/tts`).
- * Falls back to `expo-speech` ONLY if `/guide/tts` is unreachable or fails.
+ * Speaks Colombian Spanish text by streaming directly from `GET /guide/tts?text=...`
+ * (Colombian neural voice `es-CO-SalomeNeural`) via `createAudioPlayer({ uri })`.
+ * Uses a monotonic `currentGen` counter so overlapping audio is impossible.
+ * Falls back to `expo-speech` ONLY if `createAudioPlayer` throws.
  */
 export async function speakWithNeuralTts(
   text: string,
@@ -57,77 +53,79 @@ export async function speakWithNeuralTts(
   if (!trimmed) return;
 
   stopNeuralTts();
-  const token = activePlaybackToken;
+  const gen = currentGen;
+
   const baseUrl = (options.baseUrl || getDefaultApiBaseUrl()).replace(/\/$/, '');
+
+  let finishedFired = false;
+  const notifyFinished = () => {
+    if (gen !== currentGen || finishedFired) return;
+    finishedFired = true;
+    options.onDone?.();
+    options.onFinish?.();
+  };
 
   options.onStart?.();
 
   try {
-    const res = await fetch(`${baseUrl}/guide/tts`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: trimmed }),
-    });
-
-    if (token !== activePlaybackToken) return;
-    if (!res.ok) {
-      throw new Error(`TTS HTTP ${res.status}`);
-    }
-
-    const arrayBuffer = await res.arrayBuffer();
-    if (token !== activePlaybackToken) return;
-
-    const bytes = new Uint8Array(arrayBuffer);
-    if (bytes.byteLength < 64) {
-      throw new Error('TTS returned empty audio');
-    }
-
-    const tempFile = new File(Paths.cache, `amapolas-tts-${Date.now()}.mp3`);
-    tempFile.write(bytes);
-    activeTempFile = tempFile;
-
     await AudioModule.setAudioModeAsync({
       allowsRecording: false,
       playsInSilentMode: true,
     });
 
-    if (token !== activePlaybackToken) {
+    if (gen !== currentGen) {
       cleanupActiveAudio();
       return;
     }
 
-    const player = createAudioPlayer(tempFile.uri);
+    const ttsUrl = `${baseUrl}/guide/tts?text=${encodeURIComponent(trimmed)}&v=${gen}`;
+    const player = createAudioPlayer({ uri: ttsUrl });
     activePlayer = player;
 
+    const safetyMs = Math.max(8000, trimmed.length * 140);
+    activeSafetyTimer = setTimeout(() => {
+      if (gen !== currentGen || finishedFired) return;
+      cleanupActiveAudio();
+      notifyFinished();
+    }, safetyMs);
+
     player.addListener('playbackStatusUpdate', (status) => {
-      if (token !== activePlaybackToken) return;
-      if (status.didJustFinish) {
+      if (gen !== currentGen) return;
+
+      const statusWithError = status as { didJustFinish?: boolean; error?: unknown };
+      if (statusWithError.error) {
+        console.warn('[neuralTts] playback status error:', statusWithError.error);
         cleanupActiveAudio();
-        options.onDone?.();
+        notifyFinished();
+        return;
+      }
+
+      if (status.didJustFinish && !finishedFired) {
+        cleanupActiveAudio();
+        notifyFinished();
       }
     });
 
     player.play();
-  } catch {
-    if (token !== activePlaybackToken) return;
+  } catch (err) {
+    console.warn('[neuralTts]', err);
+    if (gen !== currentGen) return;
     cleanupActiveAudio();
 
     try {
       Speech.speak(trimmed, {
         language: 'es-CO',
         rate: 0.95,
-        onDone: () => {
-          if (token === activePlaybackToken) options.onDone?.();
-        },
+        onDone: () => notifyFinished(),
         onStopped: () => {
-          if (token === activePlaybackToken) options.onDone?.();
+          if (gen === currentGen) {
+            options.onDone?.();
+          }
         },
-        onError: () => {
-          if (token === activePlaybackToken) options.onDone?.();
-        },
+        onError: () => notifyFinished(),
       });
     } catch {
-      options.onDone?.();
+      notifyFinished();
     }
   }
 }

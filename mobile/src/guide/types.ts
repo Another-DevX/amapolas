@@ -12,6 +12,11 @@ export type GuideStatus = 'idle' | 'recording' | 'thinking' | 'speaking' | 'erro
 
 export type GuideSource = 'local' | 'ollama' | 'local_fallback';
 
+export interface GuideConversationTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 export interface PendingFill {
   field: string;
   newValue: string;
@@ -51,11 +56,16 @@ export interface GuideState {
   pendingFill: PendingFill | null;
   lastAppliedFill: AppliedFill | null;
   source: GuideSource;
+  conversationHistory: GuideConversationTurn[];
+  suggestedReplies: string[];
+  navigateRoute?: string | null;
+  handsFreeMode: boolean;
 }
 
 export const GuideActionSchema = z.object({
-  type: z.enum(['highlight', 'fill', 'explain', 'ask_clarification']),
+  type: z.enum(['highlight', 'fill', 'explain', 'ask_clarification', 'navigate']),
   targetId: z.string().optional(),
+  route: z.string().optional(),
   fillFields: z.record(z.string(), z.string()).optional(),
 });
 
@@ -65,6 +75,8 @@ export const GuideBackendResponseSchema = z.object({
   transcript: z.string().nullable().optional(),
   highlightTargetId: z.string().nullable().optional(),
   pointerTargetId: z.string().nullable().optional(),
+  navigateRoute: z.string().nullable().optional(),
+  suggestedReplies: z.array(z.string()).optional(),
   suggestedFields: z.record(z.string(), z.string()).optional(),
   pendingFill: z
     .object({
@@ -86,6 +98,8 @@ export interface NormalizedGuideReply {
   responseText: string;
   transcript: string | null;
   pointerTargetId: string | null;
+  navigateRoute?: string | null;
+  suggestedReplies?: string[];
   suggestedFill: { field: string; newValue: string } | null;
   clarificationPrompt: string | null;
   source: GuideSource;
