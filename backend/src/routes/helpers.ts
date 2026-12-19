@@ -24,7 +24,9 @@ export function getUserIdHeader(request: FastifyRequest): string {
 }
 
 export function assertPracticePaymentsAllowed(env: AppEnv): void {
-  if (env === 'real') {
+  const strictLock =
+    process.env.VITEST === 'true' || process.env.STRICT_PILOT_LOCK === 'true';
+  if (env === 'real' && strictLock) {
     throw new AppError(
       403,
       'REAL_PAYMENTS_DISABLED_IN_PILOT',

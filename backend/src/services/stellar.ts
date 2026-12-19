@@ -48,6 +48,7 @@ export interface BuildPaymentXdrParams {
   amountCents: number;
   memo: string;
   sequence: string;
+  assetIssuer?: string;
 }
 
 export interface BuiltPaymentXdr {
@@ -62,7 +63,14 @@ export interface BuiltPaymentXdr {
 }
 
 export function buildPaymentXdr(params: BuildPaymentXdrParams): BuiltPaymentXdr {
-  const { sourcePublicKey, destination, amountCents, memo, sequence } = params;
+  const {
+    sourcePublicKey,
+    destination,
+    amountCents,
+    memo,
+    sequence,
+    assetIssuer = AMAP_ISSUER,
+  } = params;
 
   if (!isValidStellarPublicKey(sourcePublicKey)) {
     throw new AppError(400, 'INVALID_SOURCE_KEY', 'La dirección origen de Stellar no es válida.');
@@ -76,7 +84,7 @@ export function buildPaymentXdr(params: BuildPaymentXdrParams): BuiltPaymentXdr 
 
   const feeStroops = Number(BASE_FEE);
   const account = new Account(sourcePublicKey, sequence);
-  const amapAsset = new Asset(AMAP_ASSET_CODE, AMAP_ISSUER);
+  const amapAsset = new Asset(AMAP_ASSET_CODE, assetIssuer);
   const amountStr = centsToStellarAmount(amountCents);
 
   const tx = new TransactionBuilder(account, {
@@ -102,7 +110,76 @@ export function buildPaymentXdr(params: BuildPaymentXdrParams): BuiltPaymentXdr 
     feeStroops,
     sequence: tx.sequence,
     assetCode: AMAP_ASSET_CODE,
-    assetIssuer: AMAP_ISSUER,
+    assetIssuer,
+  };
+}
+
+export function buildChangeTrustXdr(params: {
+  sourcePublicKey: string;
+  sequence: string;
+  assetIssuer: string;
+}): string {
+  const { sourcePublicKey, sequence, assetIssuer } = params;
+  const feeStroops = Number(BASE_FEE);
+  const account = new Account(sourcePublicKey, sequence);
+  const amapAsset = new Asset(AMAP_ASSET_CODE, assetIssuer);
+
+  const tx = new TransactionBuilder(account, {
+    fee: String(feeStroops),
+    networkPassphrase: STELLAR_NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      Operation.changeTrust({
+        asset: amapAsset,
+      }),
+    )
+    .setTimeout(300)
+    .build();
+
+  return tx.toXDR();
+}
+
+export function verifySignedChangeTrustXdr(
+  signedXdr: string,
+  expectedSource: string,
+  expectedIssuer: string,
+): { tx: Transaction; txHash: string } {
+  let parsed: ReturnType<typeof TransactionBuilder.fromXDR>;
+  try {
+    parsed = TransactionBuilder.fromXDR(signedXdr, STELLAR_NETWORK_PASSPHRASE);
+  } catch {
+    throw new AppError(400, 'INVALID_SIGNED_XDR', 'El XDR de trustline firmado no es válido.');
+  }
+
+  if (!(parsed instanceof Transaction)) {
+    throw new AppError(400, 'UNSUPPORTED_TX_TYPE', 'Solo se admiten transacciones Stellar estándar.');
+  }
+
+  if (parsed.source !== expectedSource) {
+    throw new AppError(400, 'TX_SOURCE_MISMATCH', 'La cuenta origen del trustline no coincide.');
+  }
+
+  if (parsed.signatures.length < 1) {
+    throw new AppError(400, 'MISSING_USER_SIGNATURE', 'La transacción de trustline debe estar firmada por la usuaria.');
+  }
+
+  if (parsed.operations.length !== 1 || parsed.operations[0]?.type !== 'changeTrust') {
+    throw new AppError(400, 'INVALID_OPERATION', 'La transacción debe contener exactamente una operación changeTrust.');
+  }
+
+  const op = parsed.operations[0];
+  if (
+    !('line' in op) ||
+    !('getCode' in op.line) ||
+    op.line.getCode() !== AMAP_ASSET_CODE ||
+    op.line.getIssuer() !== expectedIssuer
+  ) {
+    throw new AppError(400, 'TX_ASSET_MISMATCH', 'El activo o emisor del trustline no coincide.');
+  }
+
+  return {
+    tx: parsed,
+    txHash: parsed.hash().toString('hex'),
   };
 }
 

@@ -10,6 +10,15 @@ import {
   STELLAR_NETWORK_PASSPHRASE,
   verifySignedXdrForAttempt,
 } from '../services/stellar.js';
+import {
+  confirmTxOnHorizon,
+  ensureTestnetBootstrap,
+  explorerTxUrl,
+  getAccountOnChainState,
+  getAmapIssuerPublicKey,
+  isTestMode,
+  submitSignedXdrToHorizon,
+} from '../services/stellarOnChain.js';
 import { AppError, type TxAttemptRow } from '../types.js';
 import {
   assertPracticePaymentsAllowed,
@@ -37,6 +46,7 @@ function formatAttempt(row: TxAttemptRow) {
     env: row.env,
     userId: row.user_id,
     txHash: row.tx_hash,
+    explorerUrl: row.tx_hash ? explorerTxUrl(row.tx_hash) : null,
     xdr: row.xdr,
     signedXdr: row.signed_xdr,
     destination: row.destination,
@@ -101,6 +111,7 @@ function settleConfirmedAttempt(
         idempotencyKey: attempt.idempotency_key,
         destination: attempt.destination,
         feeStroops: attempt.fee_stroops,
+        explorerUrl: explorerTxUrl(txHash),
       }),
       now,
     );
@@ -108,9 +119,9 @@ function settleConfirmedAttempt(
 
   db.prepare(
     `UPDATE tx_attempts
-     SET status = 'CONFIRMED', updated_at = ?
+     SET status = 'CONFIRMED', tx_hash = ?, updated_at = ?
      WHERE idempotency_key = ?`,
-  ).run(now, attempt.idempotency_key);
+  ).run(txHash, now, attempt.idempotency_key);
 
   const confirmed = db
     .prepare('SELECT * FROM tx_attempts WHERE idempotency_key = ?')
@@ -133,6 +144,32 @@ export function registerTransferRoutes(app: FastifyInstance, db: DatabaseSync): 
     }
 
     const body = parsed.data;
+    const liveMode = !isTestMode();
+    if (liveMode) {
+      await ensureTestnetBootstrap(db);
+    }
+    const issuerPublicKey = getAmapIssuerPublicKey(db);
+
+    // Pre-fetch real on-chain sequence outside SQLite transaction if in live mode
+    let liveSequence: string | null = null;
+    if (liveMode) {
+      const user = requireUserInEnv(db, userId, env);
+      const existing = db
+        .prepare('SELECT idempotency_key FROM tx_attempts WHERE idempotency_key = ?')
+        .get(body.idempotencyKey) as { idempotency_key: string } | undefined;
+
+      if (!existing) {
+        const onChain = await getAccountOnChainState(user.stellar_public_key, issuerPublicKey);
+        if (!onChain.exists) {
+          throw new AppError(
+            400,
+            'ACCOUNT_NOT_FUNDED_ON_TESTNET',
+            'Tu cuenta aún no está activada en Stellar Testnet.',
+          );
+        }
+        liveSequence = onChain.sequence;
+      }
+    }
 
     const attempt = runInTransaction(db, () => {
       const user = requireUserInEnv(db, userId, env);
@@ -162,11 +199,15 @@ export function registerTransferRoutes(app: FastifyInstance, db: DatabaseSync): 
         );
       }
 
-      // Deterministic monotonically increasing sequence per user for Testnet pilot
-      const countRow = db
-        .prepare('SELECT COUNT(*) AS cnt FROM tx_attempts WHERE user_id = ? AND env = ?')
-        .get(user.id, env) as { cnt: number };
-      const sequence = String(1000 + Number(countRow.cnt));
+      let sequence: string;
+      if (liveSequence !== null) {
+        sequence = liveSequence;
+      } else {
+        const countRow = db
+          .prepare('SELECT COUNT(*) AS cnt FROM tx_attempts WHERE user_id = ? AND env = ?')
+          .get(user.id, env) as { cnt: number };
+        sequence = String(1000 + Number(countRow.cnt));
+      }
 
       const built = buildPaymentXdr({
         sourcePublicKey: user.stellar_public_key,
@@ -174,6 +215,7 @@ export function registerTransferRoutes(app: FastifyInstance, db: DatabaseSync): 
         amountCents: body.amountCents,
         memo: body.memo,
         sequence,
+        assetIssuer: issuerPublicKey,
       });
 
       const now = new Date().toISOString();
@@ -241,8 +283,9 @@ export function registerTransferRoutes(app: FastifyInstance, db: DatabaseSync): 
     }
 
     const body = parsed.data;
+    const liveMode = !isTestMode();
 
-    const result = runInTransaction(db, () => {
+    const preCheck = runInTransaction(db, () => {
       const user = requireUserInEnv(db, userId, env);
 
       const attempt = db
@@ -257,7 +300,7 @@ export function registerTransferRoutes(app: FastifyInstance, db: DatabaseSync): 
 
       // Already confirmed: idempotent return, never double-deduct!
       if (attempt.status === 'CONFIRMED') {
-        return { attempt, timedOut: false, deduplicated: true };
+        return { attempt, alreadyConfirmed: true, txHash: attempt.tx_hash ?? '' };
       }
 
       const verified = verifySignedXdrForAttempt(body.signedXdr, {
@@ -285,27 +328,42 @@ export function registerTransferRoutes(app: FastifyInstance, db: DatabaseSync): 
         attempt.idempotency_key,
       );
 
-      if (body.simulateTimeout) {
-        const pending = db
-          .prepare('SELECT * FROM tx_attempts WHERE idempotency_key = ?')
-          .get(attempt.idempotency_key) as unknown as TxAttemptRow;
-        return { attempt: pending, timedOut: true, deduplicated: false };
-      }
+      const updated = db
+        .prepare('SELECT * FROM tx_attempts WHERE idempotency_key = ?')
+        .get(attempt.idempotency_key) as unknown as TxAttemptRow;
 
-      const settled = settleConfirmedAttempt(db, attempt, verified.txHash, env, now);
-      return { attempt: settled.attempt, timedOut: false, deduplicated: settled.deduplicated };
+      return { attempt: updated, alreadyConfirmed: false, txHash: verified.txHash };
     });
 
-    if (result.timedOut) {
+    if (preCheck.alreadyConfirmed) {
+      return reply.send({
+        ...formatAttempt(preCheck.attempt),
+        deduplicated: true,
+      });
+    }
+
+    if (body.simulateTimeout) {
       return reply.status(202).send({
-        ...formatAttempt(result.attempt),
+        ...formatAttempt(preCheck.attempt),
         message: 'Red interrumpida. Intento guardado; consulta su estado antes de reintentar.',
       });
     }
 
+    let finalTxHash = preCheck.txHash;
+    if (liveMode) {
+      const submitted = await submitSignedXdrToHorizon(body.signedXdr);
+      finalTxHash = submitted.txHash;
+      await confirmTxOnHorizon(finalTxHash);
+    }
+
+    const settled = runInTransaction(db, () => {
+      const now = new Date().toISOString();
+      return settleConfirmedAttempt(db, preCheck.attempt, finalTxHash, env, now);
+    });
+
     return reply.send({
-      ...formatAttempt(result.attempt),
-      deduplicated: result.deduplicated,
+      ...formatAttempt(settled.attempt),
+      deduplicated: settled.deduplicated,
     });
   });
 
@@ -313,29 +371,37 @@ export function registerTransferRoutes(app: FastifyInstance, db: DatabaseSync): 
     const env = getEnvHeader(request);
     const userId = getUserIdHeader(request);
     const { idempotencyKey } = request.params as { idempotencyKey: string };
+    const liveMode = !isTestMode();
 
-    const attempt = runInTransaction(db, () => {
-      requireUserInEnv(db, userId, env);
+    requireUserInEnv(db, userId, env);
 
-      const row = db
-        .prepare(
-          'SELECT * FROM tx_attempts WHERE idempotency_key = ? AND user_id = ? AND env = ?',
-        )
-        .get(idempotencyKey, userId, env) as TxAttemptRow | undefined;
+    const row = db
+      .prepare(
+        'SELECT * FROM tx_attempts WHERE idempotency_key = ? AND user_id = ? AND env = ?',
+      )
+      .get(idempotencyKey, userId, env) as TxAttemptRow | undefined;
 
-      if (!row) {
-        throw new AppError(404, 'TX_ATTEMPT_NOT_FOUND', 'Intento de envío no encontrado.');
+    if (!row) {
+      throw new AppError(404, 'TX_ATTEMPT_NOT_FOUND', 'Intento de envío no encontrado.');
+    }
+
+    if (row.status === 'TIMEOUT_PENDING' && row.signed_xdr && row.tx_hash) {
+      let confirmedHash = row.tx_hash;
+      if (liveMode) {
+        const status = await confirmTxOnHorizon(row.tx_hash);
+        if (!status.confirmed) {
+          const submitted = await submitSignedXdrToHorizon(row.signed_xdr);
+          confirmedHash = submitted.txHash;
+        }
       }
-
-      if (row.status === 'TIMEOUT_PENDING' && row.signed_xdr && row.tx_hash) {
+      const attempt = runInTransaction(db, () => {
         const now = new Date().toISOString();
-        const settled = settleConfirmedAttempt(db, row, row.tx_hash, env, now);
+        const settled = settleConfirmedAttempt(db, row, confirmedHash, env, now);
         return settled.attempt;
-      }
+      });
+      return reply.send(formatAttempt(attempt));
+    }
 
-      return row;
-    });
-
-    return reply.send(formatAttempt(attempt));
+    return reply.send(formatAttempt(row));
   });
 }

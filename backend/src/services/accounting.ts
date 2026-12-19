@@ -1,6 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { AppError, type AppEnv, type UserRow } from '../types.js';
-import { AMAP_ASSET_CODE, AMAP_ISSUER, STELLAR_NETWORK } from './stellar.js';
+import { AMAP_ASSET_CODE, STELLAR_NETWORK } from './stellar.js';
+import {
+  explorerAccountUrl,
+  getAccountOnChainState,
+  getAmapIssuerPublicKey,
+  isTestMode,
+} from './stellarOnChain.js';
 
 export interface AccountSummary {
   userId: string;
@@ -14,6 +20,9 @@ export interface AccountSummary {
   pocketsTotalCents: number;
   pendingReservationsCents: number;
   availableBalanceCents: number;
+  xlmBalance?: string;
+  horizonSynced?: boolean;
+  explorerAccountUrl: string;
 }
 
 export function requireUserInEnv(db: DatabaseSync, userId: string, env: AppEnv): UserRow {
@@ -41,6 +50,7 @@ export function getAccountSummary(
   db: DatabaseSync,
   userId: string,
   env: AppEnv,
+  extras?: { xlmBalance?: string; horizonSynced?: boolean },
 ): AccountSummary {
   const user = requireUserInEnv(db, userId, env);
 
@@ -69,10 +79,47 @@ export function getAccountSummary(
     stellarPublicKey: user.stellar_public_key,
     network: STELLAR_NETWORK,
     assetCode: AMAP_ASSET_CODE,
-    assetIssuer: AMAP_ISSUER,
+    assetIssuer: getAmapIssuerPublicKey(db),
     confirmedBalanceCents,
     pocketsTotalCents,
     pendingReservationsCents,
     availableBalanceCents,
+    ...(extras?.xlmBalance !== undefined ? { xlmBalance: extras.xlmBalance } : {}),
+    ...(extras?.horizonSynced !== undefined ? { horizonSynced: extras.horizonSynced } : {}),
+    explorerAccountUrl: explorerAccountUrl(user.stellar_public_key),
   };
+}
+
+export async function getSyncedAccountSummary(
+  db: DatabaseSync,
+  userId: string,
+  env: AppEnv,
+): Promise<AccountSummary> {
+  if (isTestMode()) {
+    return getAccountSummary(db, userId, env, { horizonSynced: false });
+  }
+
+  const user = requireUserInEnv(db, userId, env);
+  const issuer = getAmapIssuerPublicKey(db);
+
+  try {
+    const onChain = await getAccountOnChainState(user.stellar_public_key, issuer);
+    if (onChain.exists && onChain.hasAmapTrustline) {
+      db.prepare('UPDATE users SET confirmed_balance_cents = ? WHERE id = ?').run(
+        onChain.amapBalanceCents,
+        user.id,
+      );
+      return getAccountSummary(db, userId, env, {
+        xlmBalance: onChain.xlmBalance,
+        horizonSynced: true,
+      });
+    }
+    return getAccountSummary(db, userId, env, {
+      xlmBalance: onChain.xlmBalance,
+      horizonSynced: onChain.exists,
+    });
+  } catch (err) {
+    console.error('[horizon] getSyncedAccountSummary failed:', err);
+    return getAccountSummary(db, userId, env, { horizonSynced: false });
+  }
 }

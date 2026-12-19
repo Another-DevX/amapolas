@@ -5,7 +5,15 @@ import { z } from 'zod';
 import type { AppConfig } from '../config.js';
 import { runInTransaction } from '../db/database.js';
 import { requireUserInEnv } from '../services/accounting.js';
-import { AMAP_ASSET_CODE, AMAP_ISSUER, STELLAR_NETWORK } from '../services/stellar.js';
+import { AMAP_ASSET_CODE, STELLAR_NETWORK } from '../services/stellar.js';
+import {
+  ensureTestnetBootstrap,
+  explorerTxUrl,
+  getAmapIssuerPublicKey,
+  isTestMode,
+  sendOperatorAmapPayment,
+  verifyChargeOnHorizon,
+} from '../services/stellarOnChain.js';
 import { AppError, type ChargeRow } from '../types.js';
 import {
   assertPracticePaymentsAllowed,
@@ -25,7 +33,7 @@ const OperatorTriggerSchema = z.object({
   opIndex: z.number().int().min(0).optional().default(0),
   payerName: z.string().max(120).optional().default('Cliente de prueba'),
   assetCode: z.string().optional().default(AMAP_ASSET_CODE),
-  assetIssuer: z.string().optional().default(AMAP_ISSUER),
+  assetIssuer: z.string().optional(),
   memo: z.string().optional(),
   destination: z.string().optional(),
 });
@@ -46,6 +54,7 @@ function formatCharge(row: ChargeRow) {
     note: row.note,
     status: row.status,
     txHash: row.tx_hash,
+    explorerUrl: row.tx_hash ? explorerTxUrl(row.tx_hash) : null,
     opIndex: row.op_index,
     createdAt: row.created_at,
     confirmedAt: row.confirmed_at,
@@ -81,6 +90,11 @@ export function registerChargeRoutes(
       });
     }
 
+    if (!isTestMode()) {
+      await ensureTestnetBootstrap(db);
+    }
+    const issuerPublicKey = getAmapIssuerPublicKey(db);
+
     const id = crypto.randomUUID();
     const shortRef = `AMA-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
     const now = new Date().toISOString();
@@ -98,7 +112,7 @@ export function registerChargeRoutes(
       user.id,
       user.stellar_public_key,
       AMAP_ASSET_CODE,
-      AMAP_ISSUER,
+      issuerPublicKey,
       parsed.data.amountCents,
       0,
       shortRef,
@@ -120,7 +134,7 @@ export function registerChargeRoutes(
     requireUserInEnv(db, userId, env);
 
     const { id } = request.params as { id: string };
-    const charge = db
+    let charge = db
       .prepare('SELECT * FROM charges WHERE id = ? AND user_id = ? AND env = ?')
       .get(id, userId, env) as ChargeRow | undefined;
 
@@ -128,7 +142,82 @@ export function registerChargeRoutes(
       throw new AppError(404, 'CHARGE_NOT_FOUND', 'Cobro no encontrado.');
     }
 
-    // Strict verification invariant: never report CONFIRMED unless received_amount_cents === amount_cents and tx_hash exists
+    // In live Testnet mode, verify incoming payments on real Horizon
+    if (!isTestMode() && charge.status !== 'CONFIRMED') {
+      const horizonCheck = await verifyChargeOnHorizon(charge);
+      if (
+        horizonCheck.found &&
+        horizonCheck.latestTxHash &&
+        horizonCheck.totalReceivedCents > charge.received_amount_cents
+      ) {
+        const deltaCents = horizonCheck.totalReceivedCents - charge.received_amount_cents;
+        const nextStatus: ChargeRow['status'] =
+          horizonCheck.totalReceivedCents >= charge.amount_cents ? 'CONFIRMED' : 'UNDERPAID';
+        const now = new Date().toISOString();
+        const confirmedAt = nextStatus === 'CONFIRMED' ? now : null;
+
+        charge = runInTransaction(db, () => {
+          const existingEvent = db
+            .prepare(
+              'SELECT id FROM ledger_events WHERE env = ? AND tx_hash = ? AND op_index = ?',
+            )
+            .get(charge!.env, horizonCheck.latestTxHash!, horizonCheck.opIndex) as
+            | { id: string }
+            | undefined;
+
+          db.prepare(
+            `UPDATE charges
+             SET received_amount_cents = ?, status = ?, tx_hash = ?, op_index = ?, confirmed_at = COALESCE(confirmed_at, ?)
+             WHERE id = ?`,
+          ).run(
+            horizonCheck.totalReceivedCents,
+            nextStatus,
+            horizonCheck.latestTxHash,
+            horizonCheck.opIndex,
+            confirmedAt,
+            charge!.id,
+          );
+
+          if (!existingEvent) {
+            db.prepare(
+              'UPDATE users SET confirmed_balance_cents = confirmed_balance_cents + ? WHERE id = ?',
+            ).run(deltaCents, charge!.user_id);
+
+            db.prepare(
+              `INSERT INTO ledger_events (
+                id, env, user_id, type, title, counterparty, amount_cents,
+                reference, tx_hash, op_index, metadata_json, created_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            ).run(
+              crypto.randomUUID(),
+              charge!.env,
+              charge!.user_id,
+              nextStatus === 'CONFIRMED' ? 'SALE_CONFIRMED' : 'SALE_UNDERPAID',
+              nextStatus === 'CONFIRMED' ? 'Venta cobrada' : 'Pago parcial recibido',
+              'Cliente Stellar',
+              deltaCents,
+              charge!.reference,
+              horizonCheck.latestTxHash,
+              horizonCheck.opIndex,
+              JSON.stringify({
+                chargeId: charge!.id,
+                expectedAmountCents: charge!.amount_cents,
+                receivedAmountCents: horizonCheck.totalReceivedCents,
+                status: nextStatus,
+                explorerUrl: explorerTxUrl(horizonCheck.latestTxHash!),
+              }),
+              now,
+            );
+          }
+
+          return db
+            .prepare('SELECT * FROM charges WHERE id = ?')
+            .get(charge!.id) as unknown as ChargeRow;
+        });
+      }
+    }
+
+    // Strict verification invariant: never report CONFIRMED unless received_amount_cents >= amount_cents and tx_hash exists
     if (
       charge.status === 'CONFIRMED' &&
       (charge.received_amount_cents < charge.amount_cents || !charge.tx_hash)
@@ -155,8 +244,43 @@ export function registerChargeRoutes(
     }
 
     const body = parsed.data;
-    const txHash = body.txHash ?? crypto.randomBytes(32).toString('hex');
+    const liveMode = !isTestMode();
+
+    const preCharge = db
+      .prepare('SELECT * FROM charges WHERE id = ?')
+      .get(body.chargeId) as ChargeRow | undefined;
+
+    if (!preCharge) {
+      throw new AppError(404, 'CHARGE_NOT_FOUND', 'Cobro no encontrado.');
+    }
+
+    assertPracticePaymentsAllowed(preCharge.env);
+
+    const expectedIssuer = body.assetIssuer ?? getAmapIssuerPublicKey(db);
+
+    if (body.destination && body.destination !== preCharge.destination) {
+      throw new AppError(400, 'DESTINATION_MISMATCH', 'El destino no coincide con el cobro.');
+    }
+    if (body.memo && body.memo !== preCharge.memo) {
+      throw new AppError(400, 'MEMO_MISMATCH', 'La referencia/memo no coincide con el cobro.');
+    }
+    if (body.assetCode !== preCharge.asset_code || expectedIssuer !== preCharge.asset_issuer) {
+      throw new AppError(400, 'ASSET_MISMATCH', 'El activo o emisor no coincide con el cobro.');
+    }
+
+    const paidAmountCents = body.amountCents ?? preCharge.amount_cents;
+    let txHash = body.txHash ?? crypto.randomBytes(32).toString('hex');
     const opIndex = body.opIndex;
+
+    if (liveMode && !body.txHash) {
+      const onChainPayment = await sendOperatorAmapPayment(
+        db,
+        preCharge.destination,
+        paidAmountCents,
+        preCharge.reference,
+      );
+      txHash = onChainPayment.txHash;
+    }
 
     const result = runInTransaction(db, () => {
       const charge = db
@@ -165,19 +289,6 @@ export function registerChargeRoutes(
 
       if (!charge) {
         throw new AppError(404, 'CHARGE_NOT_FOUND', 'Cobro no encontrado.');
-      }
-
-      assertPracticePaymentsAllowed(charge.env);
-
-      // Strict verification of destination, reference/memo, asset, issuer
-      if (body.destination && body.destination !== charge.destination) {
-        throw new AppError(400, 'DESTINATION_MISMATCH', 'El destino no coincide con el cobro.');
-      }
-      if (body.memo && body.memo !== charge.memo) {
-        throw new AppError(400, 'MEMO_MISMATCH', 'La referencia/memo no coincide con el cobro.');
-      }
-      if (body.assetCode !== charge.asset_code || body.assetIssuer !== charge.asset_issuer) {
-        throw new AppError(400, 'ASSET_MISMATCH', 'El activo o emisor no coincide con el cobro.');
       }
 
       // Deduplicate by (env, tx_hash, op_index)
@@ -191,7 +302,6 @@ export function registerChargeRoutes(
         return { charge, deduplicated: true };
       }
 
-      const paidAmountCents = body.amountCents ?? charge.amount_cents;
       const newReceived = charge.received_amount_cents + paidAmountCents;
       const now = new Date().toISOString();
 
@@ -232,6 +342,7 @@ export function registerChargeRoutes(
           expectedAmountCents: charge.amount_cents,
           receivedAmountCents: newReceived,
           status: nextStatus,
+          explorerUrl: explorerTxUrl(txHash),
         }),
         now,
       );

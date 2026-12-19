@@ -10,7 +10,8 @@ import { registerTransferRoutes } from './routes/transfers.js';
 import { registerPocketRoutes } from './routes/pockets.js';
 import { registerMockRampRoutes } from './routes/mockramp.js';
 import { registerGuideRoutes } from './routes/guide.js';
-import { AMAP_ASSET_CODE, AMAP_ISSUER, STELLAR_NETWORK } from './services/stellar.js';
+import { AMAP_ASSET_CODE, STELLAR_NETWORK } from './services/stellar.js';
+import { getAmapIssuerPublicKey } from './services/stellarOnChain.js';
 import { AppError } from './types.js';
 
 export interface ServerBundle {
@@ -73,7 +74,7 @@ export async function buildServer(
     service: 'amapolas-backend',
     network: STELLAR_NETWORK,
     assetCode: AMAP_ASSET_CODE,
-    assetIssuer: AMAP_ISSUER,
+    assetIssuer: getAmapIssuerPublicKey(db),
     timestamp: new Date().toISOString(),
   }));
 

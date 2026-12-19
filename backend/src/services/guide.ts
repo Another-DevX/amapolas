@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import { z } from 'zod';
 import type { AppConfig } from '../config.js';
 import { AppError, type AppEnv } from '../types.js';
@@ -111,7 +112,7 @@ export function buildLocalFallbackResponse(
   const modeNote =
     env === 'practica'
       ? 'Estás en modo PRÁCTICA (sin dinero real).'
-      : 'Estás en cuenta real (solo consulta en el piloto).';
+      : 'Estás en tu cuenta Amapolas.';
 
   if (lower.includes('cobr') || lower.includes('venta') || lower.includes('qr')) {
     return {
@@ -182,22 +183,36 @@ export async function transcribeAudioBuffer(
 
     await execFileAsync(
       'ffmpeg',
-      ['-y', '-i', inputPath, '-t', '15', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wavPath],
-      { timeout: 8000 },
+      [
+        '-y',
+        '-i',
+        inputPath,
+        '-t',
+        '15',
+        '-vn',
+        '-ac',
+        '1',
+        '-ar',
+        '16000',
+        '-c:a',
+        'pcm_s16le',
+        wavPath,
+      ],
+      { timeout: 10000 },
     );
 
     const { stdout } = await execFileAsync(
       config.whisperBin,
-      ['-m', config.whisperModel, '-f', wavPath, '-l', 'auto', '--no-timestamps'],
-      { timeout: 12000 },
+      ['-m', config.whisperModel, '-f', wavPath, '-l', 'es', '-nt'],
+      { timeout: 15000 },
     );
 
     return stdout.trim();
+  } catch (err) {
+    console.error('[whisper]', err);
+    throw err;
   } finally {
-    await Promise.allSettled([
-      fs.unlink(inputPath),
-      fs.unlink(wavPath),
-    ]);
+    await Promise.allSettled([fs.unlink(inputPath), fs.unlink(wavPath)]);
   }
 }
 
@@ -207,22 +222,36 @@ export async function askGuide(params: {
   env: AppEnv;
   config: AppConfig;
   transcript?: string;
+  allowedTargets?: string[];
+  allowedFields?: string[];
 }): Promise<SafeGuideResponse> {
-  const { text, screen, env, config, transcript } = params;
+  const { text, screen, env, config, transcript, allowedTargets, allowedFields } = params;
+
+  const targetsLine =
+    allowedTargets && allowedTargets.length > 0
+      ? `Objetivos válidos para highlight (targetId): ${allowedTargets.join(', ')}.`
+      : 'Objetivos comunes para highlight (targetId): charge_amount_input, pocket_list, transfer_amount_input, recipient_input, note_input.';
+
+  const fieldsLine =
+    allowedFields && allowedFields.length > 0
+      ? `Campos válidos para fill (fillFields): ${allowedFields.join(', ')}.`
+      : 'Campos comunes para fill (fillFields): amount, note, recipient, pocketName.';
 
   const systemPrompt = [
-    'Eres la guía de Amapolas, una app financiera sencilla en español.',
+    'Eres la guía de Amapolas, una app financiera sencilla en español colombiano, cálida y clara.',
     `Entorno actual: ${env === 'practica' ? 'PRÁCTICA (sin dinero real)' : 'REAL'}.`,
     `Pantalla actual: ${screen}.`,
+    targetsLine,
+    fieldsLine,
     'Reglas estrictas:',
     '- Responde SIEMPRE en JSON válido con el esquema: {"reply": string, "needsClarification": boolean, "actions": [{"type": "highlight"|"fill"|"explain"|"ask_clarification", "targetId"?: string, "fillFields"?: Record<string,string>}]}.',
     '- NUNCA señales ni ejecutes acciones prohibidas: confirm, send, sign, switch_env, login, credentials, operator, submit_transfer, logout.',
     '- Ante importes dudosos u homónimos, pide aclaración (needsClarification: true).',
-    '- Sé breve, clara y amable.',
+    '- Sé breve (máximo 2-3 frases), clara y amable.',
   ].join('\n');
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
+  const timeout = setTimeout(() => controller.abort(), 20000);
 
   try {
     const res = await fetch(`${config.ollamaUrl}/api/chat`, {
@@ -232,6 +261,7 @@ export async function askGuide(params: {
       body: JSON.stringify({
         model: config.ollamaModel,
         stream: false,
+        think: false,
         format: 'json',
         messages: [
           { role: 'system', content: systemPrompt },
@@ -241,25 +271,75 @@ export async function askGuide(params: {
     });
 
     if (!res.ok) {
+      console.error('[ollama] non-OK response:', res.status);
       return buildLocalFallbackResponse(text, screen, env, transcript);
     }
 
     const data = (await res.json()) as { message?: { content?: string } };
     const content = data.message?.content;
     if (!content) {
+      console.error('[ollama] empty content in response');
       return buildLocalFallbackResponse(text, screen, env, transcript);
     }
 
     const parsedJson = JSON.parse(content) as unknown;
     const validated = GuideModelResponseSchema.safeParse(parsedJson);
     if (!validated.success) {
+      console.error('[ollama] schema validation failed:', validated.error.issues);
       return buildLocalFallbackResponse(text, screen, env, transcript);
     }
 
     return sanitizeGuideResponse(validated.data, env, 'ollama', transcript);
-  } catch {
+  } catch (err) {
+    console.error('[ollama]', err);
     return buildLocalFallbackResponse(text, screen, env, transcript);
   } finally {
     clearTimeout(timeout);
+  }
+}
+
+export async function synthesizeSpanishTts(
+  text: string,
+  voice = 'es-CO-SalomeNeural',
+): Promise<Buffer> {
+  // Primary: Microsoft Edge Neural TTS (Colombian Spanish)
+  try {
+    const tts = new MsEdgeTTS();
+    await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    const { audioStream } = tts.toStream(text);
+
+    const chunks: Buffer[] = [];
+    await new Promise<void>((resolve, reject) => {
+      audioStream.on('data', (chunk: Buffer | Uint8Array) => {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      });
+      audioStream.on('end', () => resolve());
+      audioStream.on('error', (err: Error) => reject(err));
+    });
+
+    const mp3 = Buffer.concat(chunks);
+    if (mp3.length > 0) {
+      return mp3;
+    }
+    throw new Error('msedge-tts returned empty audio stream');
+  } catch (err) {
+    console.error('[tts] msedge-tts failed, falling back to macOS say:', err);
+  }
+
+  // Fallback: macOS `say -v Paulina` -> ffmpeg -> MP3
+  const id = crypto.randomUUID();
+  const aiffPath = path.join(os.tmpdir(), `tts-${id}.aiff`);
+  const mp3Path = path.join(os.tmpdir(), `tts-${id}.mp3`);
+
+  try {
+    await execFileAsync('say', ['-v', 'Paulina', '-o', aiffPath, text], { timeout: 10000 });
+    await execFileAsync(
+      'ffmpeg',
+      ['-y', '-i', aiffPath, '-ac', '1', '-ar', '24000', '-b:a', '48k', mp3Path],
+      { timeout: 10000 },
+    );
+    return await fs.readFile(mp3Path);
+  } finally {
+    await Promise.allSettled([fs.unlink(aiffPath), fs.unlink(mp3Path)]);
   }
 }

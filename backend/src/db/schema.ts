@@ -120,4 +120,13 @@ CREATE TABLE IF NOT EXISTS mockramp_orders (
 );
 
 CREATE INDEX IF NOT EXISTS idx_mockramp_user_env ON mockramp_orders(user_id, env);
+
+CREATE TABLE IF NOT EXISTS testnet_system_accounts (
+  role TEXT PRIMARY KEY,
+  public_key TEXT NOT NULL,
+  secret_key TEXT NOT NULL,
+  display_name TEXT,
+  short_code TEXT,
+  created_at TEXT NOT NULL
+);
 `;
