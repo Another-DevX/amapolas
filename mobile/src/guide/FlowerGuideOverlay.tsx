@@ -1207,9 +1207,8 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
   },
   flowerLabel: {
-    fontFamily: FONTS.sans,
+    fontFamily: FONTS.sansBold,
     fontSize: 16,
-    fontWeight: '700',
   },
   floatingBubble: {
     position: 'absolute',
@@ -1267,9 +1266,8 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   sheetTitle: {
-    fontFamily: FONTS.serif,
+    fontFamily: FONTS.serifBold,
     fontSize: 25,
-    fontWeight: '700',
   },
   voiceToggle: {
     width: 42,
@@ -1337,9 +1335,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   sendBtnText: {
-    fontFamily: FONTS.serif,
+    fontFamily: FONTS.serifBold,
     fontSize: 18,
-    fontWeight: '700',
     color: '#ffffff',
   },
   statusText: {
@@ -1360,9 +1357,8 @@ const styles = StyleSheet.create({
     lineHeight: 24,
   },
   clarificationText: {
-    fontFamily: FONTS.sans,
+    fontFamily: FONTS.sansBold,
     fontSize: 16,
-    fontWeight: '700',
   },
   fillCard: {
     borderRadius: 18,
@@ -1371,14 +1367,12 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   fillTitle: {
-    fontFamily: FONTS.serif,
+    fontFamily: FONTS.serifBold,
     fontSize: 18,
-    fontWeight: '700',
   },
   fillValue: {
-    fontFamily: FONTS.serif,
+    fontFamily: FONTS.serifBold,
     fontSize: 22,
-    fontWeight: '700',
   },
   fillActions: {
     flexDirection: 'row',
@@ -1393,9 +1387,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   fillBtnText: {
-    fontFamily: FONTS.serif,
+    fontFamily: FONTS.serifBold,
     fontSize: 16,
-    fontWeight: '700',
   },
   undoBtn: {
     marginBottom: 6,
@@ -1404,9 +1397,8 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   voiceErrorText: {
-    fontFamily: FONTS.sans,
+    fontFamily: FONTS.sansSemiBold,
     fontSize: 15,
-    fontWeight: '600',
     marginBottom: 8,
   },
   transcriptText: {
@@ -1441,14 +1433,12 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   practiceStepText: {
-    fontFamily: FONTS.sans,
+    fontFamily: FONTS.sansBold,
     fontSize: 13,
-    fontWeight: '700',
   },
   practiceExitLink: {
-    fontFamily: FONTS.serif,
+    fontFamily: FONTS.serifBold,
     fontSize: 15,
-    fontWeight: '700',
   },
   practiceHudBody: {
     fontFamily: FONTS.sans,
@@ -1468,9 +1458,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   practicePillPrimaryText: {
-    fontFamily: FONTS.serif,
+    fontFamily: FONTS.serifBold,
     fontSize: 15,
-    fontWeight: '700',
     color: '#ffffff',
   },
   practicePillSecondary: {
@@ -1483,9 +1472,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   practicePillSecondaryText: {
-    fontFamily: FONTS.serif,
+    fontFamily: FONTS.serifBold,
     fontSize: 15,
-    fontWeight: '700',
   },
   handsFreeChip: {
     paddingHorizontal: 10,
@@ -1494,9 +1482,8 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
   },
   handsFreeChipText: {
-    fontFamily: FONTS.sans,
+    fontFamily: FONTS.sansBold,
     fontSize: 12,
-    fontWeight: '700',
   },
   practiceTranscriptLine: {
     fontFamily: FONTS.sans,
@@ -1505,7 +1492,7 @@ const styles = StyleSheet.create({
     opacity: 0.85,
   },
   practiceSpeakerLabel: {
-    fontWeight: '700',
+    fontFamily: FONTS.sansBold,
   },
   inlineFillRow: {
     flexDirection: 'row',
@@ -1518,9 +1505,8 @@ const styles = StyleSheet.create({
   },
   inlineFillText: {
     flex: 1,
-    fontFamily: FONTS.sans,
+    fontFamily: FONTS.sansSemiBold,
     fontSize: 14,
-    fontWeight: '600',
   },
   inlineFillBtn: {
     paddingHorizontal: 12,
@@ -1528,9 +1514,8 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   inlineFillBtnText: {
-    fontFamily: FONTS.serif,
+    fontFamily: FONTS.serifBold,
     fontSize: 13,
-    fontWeight: '700',
     color: '#ffffff',
   },
   suggestedChipsRow: {
@@ -1545,9 +1530,8 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
   },
   suggestedChipText: {
-    fontFamily: FONTS.sans,
+    fontFamily: FONTS.sansSemiBold,
     fontSize: 13,
-    fontWeight: '600',
   },
   practiceTextInput: {
     flex: 1,

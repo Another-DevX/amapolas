@@ -49,8 +49,7 @@ export function AmountText({
 
 const styles = StyleSheet.create({
   base: {
-    fontFamily: FONTS.serif,
-    fontWeight: '600',
+    fontFamily: FONTS.serifSemiBold,
     fontVariant: ['tabular-nums'],
     letterSpacing: -0.4,
   },

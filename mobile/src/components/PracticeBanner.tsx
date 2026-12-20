@@ -72,9 +72,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   text: {
-    fontFamily: FONTS.sans,
+    fontFamily: FONTS.sansSemiBold,
     fontSize: 18,
-    fontWeight: '600',
     letterSpacing: 0.2,
     textAlign: 'center',
   },

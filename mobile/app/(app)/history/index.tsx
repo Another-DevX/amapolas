@@ -329,9 +329,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   chipText: {
-    fontFamily: FONTS.sans,
+    fontFamily: FONTS.sansBold,
     fontSize: 15,
-    fontWeight: '700',
   },
   listWrap: {
     gap: 18,
@@ -340,9 +339,8 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   groupTitle: {
-    fontFamily: FONTS.sans,
+    fontFamily: FONTS.sansBold,
     fontSize: 19,
-    fontWeight: '700',
     marginTop: 6,
   },
   emptyText: {
@@ -357,9 +355,8 @@ const styles = StyleSheet.create({
     paddingTop: 8,
   },
   signedAmount: {
-    fontFamily: FONTS.serif,
+    fontFamily: FONTS.serifBold,
     fontSize: 52,
-    fontWeight: '700',
     textAlign: 'center',
   },
   detailActions: {

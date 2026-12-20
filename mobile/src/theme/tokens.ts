@@ -1,13 +1,20 @@
 export type EnvMode = 'real' | 'practica';
 
-const isIOS =
-  typeof navigator !== 'undefined' &&
-  typeof navigator.userAgent === 'string' &&
-  /iPhone|iPad|iPod/i.test(navigator.userAgent);
-
+/**
+ * Bundled brand typography.
+ * Gelasio is metric-compatible with Georgia (the portfolio's editorial serif)
+ * and Manrope gives the interface a warm, highly legible sans for Android.
+ * Each weight is a separate family, so styles select weight through FONTS.*.
+ */
 export const FONTS = {
-  serif: isIOS ? 'Georgia' : 'serif',
-  sans: isIOS ? 'System' : 'sans-serif',
+  serif: 'Gelasio_400Regular',
+  serifMedium: 'Gelasio_500Medium',
+  serifSemiBold: 'Gelasio_600SemiBold',
+  serifBold: 'Gelasio_700Bold',
+  sans: 'Manrope_400Regular',
+  sansMedium: 'Manrope_500Medium',
+  sansSemiBold: 'Manrope_600SemiBold',
+  sansBold: 'Manrope_700Bold',
 } as const;
 
 export interface Palette {
@@ -105,6 +112,7 @@ export const CANVAS_REFERENCE = {
 } as const;
 
 export const TYPOGRAPHY = {
+  caption: 18,
   body: 18,
   bodyLarge: 20,
   label: 18,
@@ -112,6 +120,15 @@ export const TYPOGRAPHY = {
   title: 27,
   amount: 46,
   amountLarge: 56,
+} as const;
+
+export const SPACING = {
+  xs: 4,
+  sm: 8,
+  md: 12,
+  lg: 16,
+  xl: 22,
+  xxl: 28,
 } as const;
 
 export const LAYOUT = {

@@ -215,8 +215,7 @@ const styles = StyleSheet.create({
   },
   title: {
     flex: 1,
-    fontFamily: FONTS.serif,
-    fontWeight: '700',
+    fontFamily: FONTS.serifBold,
     textAlign: 'center',
   },
   subtitle: {
@@ -232,9 +231,8 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   blockedTitle: {
-    fontFamily: FONTS.serif,
+    fontFamily: FONTS.serifBold,
     fontSize: TYPOGRAPHY.title,
-    fontWeight: '700',
   },
   blockedBody: {
     fontFamily: FONTS.sans,

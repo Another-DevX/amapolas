@@ -702,9 +702,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   errorText: {
-    fontFamily: FONTS.sans,
+    fontFamily: FONTS.sansSemiBold,
     fontSize: 16,
-    fontWeight: '600',
     textAlign: 'center',
   },
 });

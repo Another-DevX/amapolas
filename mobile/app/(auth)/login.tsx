@@ -231,7 +231,7 @@ export default function LoginScreen() {
                         styles.qaChipText,
                         {
                           color: palette.ink,
-                          fontWeight: selected ? '700' : '400',
+                          fontFamily: selected ? FONTS.sansBold : FONTS.sans,
                         },
                       ]}
                       maxFontSizeMultiplier={2}
@@ -265,9 +265,8 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   brandTitle: {
-    fontFamily: FONTS.serif,
+    fontFamily: FONTS.serifBold,
     fontSize: 34,
-    fontWeight: '700',
   },
   plantWrap: {
     alignItems: 'center',

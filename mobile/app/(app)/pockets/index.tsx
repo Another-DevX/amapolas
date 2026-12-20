@@ -470,9 +470,8 @@ const styles = StyleSheet.create({
     top: 8,
   },
   potTitle: {
-    fontFamily: FONTS.serif,
+    fontFamily: FONTS.serifBold,
     fontSize: 23,
-    fontWeight: '700',
   },
   sectionWrap: {
     gap: 16,
@@ -505,9 +504,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   errorText: {
-    fontFamily: FONTS.sans,
+    fontFamily: FONTS.sansSemiBold,
     fontSize: 16,
-    fontWeight: '600',
     textAlign: 'center',
   },
 });

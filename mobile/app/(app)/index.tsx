@@ -374,9 +374,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   brandName: {
-    fontFamily: FONTS.serif,
+    fontFamily: FONTS.serifBold,
     fontSize: 31,
-    fontWeight: '700',
   },
   brandActions: {
     flexDirection: 'row',
@@ -410,7 +409,6 @@ const styles = StyleSheet.create({
   heroLabel: {
     fontFamily: FONTS.serif,
     fontSize: 21,
-    fontWeight: '400',
   },
   eyeBtn: {
     width: 36,
@@ -422,9 +420,8 @@ const styles = StyleSheet.create({
     marginVertical: 6,
   },
   hiddenAmount: {
-    fontFamily: FONTS.serif,
+    fontFamily: FONTS.serifBold,
     fontSize: 44,
-    fontWeight: '700',
     letterSpacing: 2,
   },
   historyLink: {
@@ -437,7 +434,6 @@ const styles = StyleSheet.create({
   historyLinkText: {
     fontFamily: FONTS.serif,
     fontSize: 18,
-    fontWeight: '400',
   },
   primaryRow: {
     flexDirection: 'row',
@@ -465,18 +461,16 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   xlmPill: {
-    fontFamily: FONTS.sans,
+    fontFamily: FONTS.sansBold,
     fontSize: 13,
-    fontWeight: '700',
   },
   explorerLink: {
     marginTop: 4,
     paddingVertical: 4,
   },
   explorerLinkText: {
-    fontFamily: FONTS.serif,
+    fontFamily: FONTS.serifBold,
     fontSize: 16,
-    fontWeight: '700',
   },
   addressTitle: {
     fontFamily: FONTS.sans,
@@ -484,8 +478,7 @@ const styles = StyleSheet.create({
     opacity: 0.8,
   },
   addressValue: {
-    fontFamily: FONTS.sans,
+    fontFamily: FONTS.sansBold,
     fontSize: 17,
-    fontWeight: '700',
   },
 });

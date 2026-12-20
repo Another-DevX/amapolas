@@ -130,9 +130,8 @@ const styles = StyleSheet.create({
     minHeight: 54,
   },
   digit: {
-    fontFamily: FONTS.sans,
+    fontFamily: FONTS.sansBold,
     fontSize: 28,
-    fontWeight: '700',
   },
   cta: {
     marginTop: 4,

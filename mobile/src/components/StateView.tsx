@@ -143,13 +143,11 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   title: {
-    fontFamily: FONTS.serif,
-    fontWeight: '700',
+    fontFamily: FONTS.serifBold,
     textAlign: 'center',
   },
   amount: {
-    fontFamily: FONTS.serif,
-    fontWeight: '700',
+    fontFamily: FONTS.serifBold,
     textAlign: 'center',
     letterSpacing: -0.5,
   },

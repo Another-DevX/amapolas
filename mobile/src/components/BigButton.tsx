@@ -124,9 +124,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   label: {
-    fontFamily: FONTS.serif,
+    fontFamily: FONTS.serifBold,
     fontSize: 20,
-    fontWeight: '700',
     textAlign: 'center',
   },
 });

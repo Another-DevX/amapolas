@@ -685,9 +685,8 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   liveText: {
-    fontFamily: FONTS.sans,
+    fontFamily: FONTS.sansBold,
     fontSize: 9,
-    fontWeight: '700',
   },
   eqPill: {
     flexDirection: 'row',
@@ -710,8 +709,8 @@ const styles = StyleSheet.create({
     zIndex: 4,
   },
   sparklesText: {
+    fontFamily: FONTS.sansBold,
     fontSize: 12,
-    fontWeight: '700',
   },
   avatarBox: {
     marginTop: 10,
@@ -729,15 +728,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   nameText: {
-    fontFamily: FONTS.serif,
+    fontFamily: FONTS.serifBold,
     fontSize: 12,
-    fontWeight: '700',
     lineHeight: 14,
   },
   statusText: {
-    fontFamily: FONTS.sans,
+    fontFamily: FONTS.sansBold,
     fontSize: 10,
-    fontWeight: '700',
     lineHeight: 13,
   },
   edgeGlowTop: {

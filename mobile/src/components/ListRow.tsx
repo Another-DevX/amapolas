@@ -131,20 +131,17 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   title: {
-    fontFamily: FONTS.sans,
+    fontFamily: FONTS.sansSemiBold,
     fontSize: 18,
-    fontWeight: '600',
   },
   subtitle: {
     fontFamily: FONTS.sans,
     fontSize: 15,
-    fontWeight: '400',
     opacity: 0.78,
   },
   value: {
-    fontFamily: FONTS.sans,
+    fontFamily: FONTS.sansSemiBold,
     fontSize: 18,
-    fontWeight: '600',
     fontVariant: ['tabular-nums'],
     textAlign: 'right',
   },

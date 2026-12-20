@@ -64,13 +64,11 @@ const styles = StyleSheet.create({
   label: {
     fontFamily: FONTS.sans,
     fontSize: 17,
-    fontWeight: '400',
     flexShrink: 1,
   },
   value: {
-    fontFamily: FONTS.sans,
+    fontFamily: FONTS.sansSemiBold,
     fontSize: 18,
-    fontWeight: '600',
     fontVariant: ['tabular-nums'],
     textAlign: 'right',
     flexShrink: 0,

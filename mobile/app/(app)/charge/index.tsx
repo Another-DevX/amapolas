@@ -320,9 +320,8 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   errorText: {
-    fontFamily: FONTS.sans,
+    fontFamily: FONTS.sansSemiBold,
     fontSize: 16,
-    fontWeight: '600',
     textAlign: 'center',
   },
   qrStep: {
