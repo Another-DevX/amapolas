@@ -217,12 +217,13 @@ export function registerGuideRoutes(app: FastifyInstance, config: AppConfig): vo
       });
     }
 
-    const mp3Buffer = await synthesizeSpanishTts(parsed.data.text, parsed.data.voice);
+    const audioBuffer = await synthesizeSpanishTts(parsed.data.text, parsed.data.voice);
+    const isWav = audioBuffer.subarray(0, 4).toString('ascii') === 'RIFF';
     return reply
-      .header('Content-Type', 'audio/mpeg')
-      .header('Content-Length', String(mp3Buffer.byteLength))
+      .header('Content-Type', isWav ? 'audio/wav' : 'audio/mpeg')
+      .header('Content-Length', String(audioBuffer.byteLength))
       .header('Cache-Control', 'public, max-age=3600')
-      .send(mp3Buffer);
+      .send(audioBuffer);
   });
 
   app.post('/guide/tts', async (request, reply) => {
@@ -233,10 +234,12 @@ export function registerGuideRoutes(app: FastifyInstance, config: AppConfig): vo
       });
     }
 
-    const mp3Buffer = await synthesizeSpanishTts(parsed.data.text, parsed.data.voice);
+    const audioBuffer = await synthesizeSpanishTts(parsed.data.text, parsed.data.voice);
+    const isWav = audioBuffer.subarray(0, 4).toString('ascii') === 'RIFF';
     return reply
-      .header('Content-Type', 'audio/mpeg')
+      .header('Content-Type', isWav ? 'audio/wav' : 'audio/mpeg')
+      .header('Content-Length', String(audioBuffer.byteLength))
       .header('Cache-Control', 'no-store')
-      .send(mp3Buffer);
+      .send(audioBuffer);
   });
 }

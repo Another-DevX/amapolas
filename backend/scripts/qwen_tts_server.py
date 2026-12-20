@@ -32,9 +32,12 @@ _ready = False
 
 
 def float32_to_wav_bytes(audio: np.ndarray, sample_rate: int) -> bytes:
-    """Convert mono float32 audio in [-1, 1] to 16-bit PCM WAV bytes in memory."""
+    """Convert mono float32 audio in [-1, 1] to clean 16-bit PCM WAV with gentle lead/tail silence."""
     clipped = np.clip(audio.astype(np.float32, copy=False), -1.0, 1.0)
-    pcm16 = (clipped * 32767.0).astype("<i2")
+    lead_pad = np.zeros(int(sample_rate * 0.10), dtype=np.float32)
+    tail_pad = np.zeros(int(sample_rate * 0.15), dtype=np.float32)
+    padded = np.concatenate([lead_pad, clipped, tail_pad])
+    pcm16 = (padded * 32767.0).astype("<i2")
 
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wf:
@@ -45,25 +48,8 @@ def float32_to_wav_bytes(audio: np.ndarray, sample_rate: int) -> bytes:
     return buf.getvalue()
 
 
-def wav_bytes_to_mp3(wav_bytes: bytes) -> tuple[bytes, str]:
-    """Encode WAV bytes to MP3 via ffmpeg; fall back to WAV if ffmpeg fails."""
-    try:
-        proc = subprocess.run(
-            ["ffmpeg", "-loglevel", "error", "-i", "pipe:0", "-f", "mp3", "-b:a", "96k", "pipe:1"],
-            input=wav_bytes,
-            capture_output=True,
-            timeout=15,
-            check=False,
-        )
-        if proc.returncode == 0 and proc.stdout:
-            return proc.stdout, "audio/mpeg"
-    except Exception as exc:
-        print(f"[qwen-tts] ffmpeg mp3 conversion failed, returning wav: {exc}", file=sys.stderr)
-    return wav_bytes, "audio/wav"
-
-
 def synthesize_audio(text: str, speaker: str, instruct: str) -> tuple[bytes, str]:
-    """Generate speech with Qwen3-TTS under an MLX GPU lock."""
+    """Generate speech with Qwen3-TTS under an MLX GPU lock and return crisp uncompressed WAV."""
     with _mlx_lock:
         results = _model.generate_custom_voice(
             text=text,
@@ -85,7 +71,7 @@ def synthesize_audio(text: str, speaker: str, instruct: str) -> tuple[bytes, str
 
     full_audio = np.concatenate(chunks) if len(chunks) > 1 else chunks[0]
     wav_bytes = float32_to_wav_bytes(full_audio, sample_rate)
-    return wav_bytes_to_mp3(wav_bytes)
+    return wav_bytes, "audio/wav"
 
 
 class QwenTtsHandler(BaseHTTPRequestHandler):

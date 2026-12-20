@@ -12,8 +12,9 @@ import { AccessibilityInfo } from 'react-native';
 import { POINTER_DURATION_MS } from './GuideCursorOverlay';
 import { guideReducer, initialGuideState, type GuideAction } from './guideReducer';
 import {
+  checkpointToStartIndex,
+  GUIDED_PRACTICE_PATH,
   PRACTICE_SUGGESTED_REPLIES,
-  PRACTICE_TOURS,
   type PracticeCheckpoint,
   type PracticeTourStep,
 } from './practiceTours';
@@ -189,16 +190,17 @@ export const FlowerGuideProvider: React.FC<FlowerGuideProviderProps> = ({ childr
       clearTimeout(pointerTimerRef.current);
       pointerTimerRef.current = null;
     }
-    const steps = PRACTICE_TOURS[checkpoint] ?? PRACTICE_TOURS.home;
+    const steps = GUIDED_PRACTICE_PATH;
+    const startIdx = checkpointToStartIndex(checkpoint);
     const suggested = PRACTICE_SUGGESTED_REPLIES[checkpoint] ?? PRACTICE_SUGGESTED_REPLIES.home;
     dispatch({ type: 'CLOSE_GUIDE' });
     dispatch({ type: 'CLEAR_CONVERSATION', suggestedReplies: suggested });
     setPracticeTour({
       checkpoint,
-      stepIndex: 0,
+      stepIndex: startIdx,
       steps,
     });
-    const firstTarget = steps[0]?.targetId ?? null;
+    const firstTarget = steps[startIdx]?.targetId ?? null;
     if (firstTarget && !isForbiddenGuideTarget(firstTarget)) {
       dispatch({ type: 'SET_POINTER', targetId: firstTarget });
     } else {

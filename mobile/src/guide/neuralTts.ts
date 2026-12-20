@@ -1,8 +1,10 @@
 import { AudioModule, createAudioPlayer, type AudioPlayer } from 'expo-audio';
+import { File, Paths } from 'expo-file-system';
 import * as Speech from 'expo-speech';
 import { getDefaultApiBaseUrl } from '../api/client';
 
 let activePlayer: AudioPlayer | null = null;
+let activeTempFile: File | null = null;
 let activeSafetyTimer: ReturnType<typeof setTimeout> | null = null;
 let currentGen = 0;
 
@@ -19,6 +21,16 @@ function cleanupActiveAudio(): void {
       // ignore cleanup errors
     }
     activePlayer = null;
+  }
+  if (activeTempFile) {
+    try {
+      if (activeTempFile.exists) {
+        activeTempFile.delete();
+      }
+    } catch {
+      // ignore temp file cleanup errors
+    }
+    activeTempFile = null;
   }
 }
 
@@ -40,10 +52,9 @@ export interface SpeakNeuralTtsOptions {
 }
 
 /**
- * Speaks Colombian Spanish text by streaming directly from `GET /guide/tts?text=...`
- * (Colombian neural voice `es-CO-SalomeNeural`) via `createAudioPlayer({ uri })`.
- * Uses a monotonic `currentGen` counter so overlapping audio is impossible.
- * Falls back to `expo-speech` ONLY if `createAudioPlayer` throws.
+ * Speaks Colombian Spanish text using the backend Qwen3-TTS 1.7B endpoint (`GET /guide/tts`).
+ * Downloads the complete audio file locally first via native `File.downloadFileAsync` before
+ * playing so ExoPlayer plays smoothly from disk with zero HTTP/ADB streaming stutter.
  */
 export async function speakWithNeuralTts(
   text: string,
@@ -79,10 +90,35 @@ export async function speakWithNeuralTts(
     }
 
     const ttsUrl = `${baseUrl}/guide/tts?text=${encodeURIComponent(trimmed)}&v=${gen}`;
-    const player = createAudioPlayer({ uri: ttsUrl });
+    const destFile = new File(Paths.cache, `amapolas-tts-${Date.now()}-${gen}.wav`);
+
+    let playbackUri = ttsUrl;
+    try {
+      const downloaded = await File.downloadFileAsync(ttsUrl, destFile, { idempotent: true });
+      if (gen !== currentGen) {
+        try {
+          if (downloaded.exists) downloaded.delete();
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      activeTempFile = downloaded;
+      playbackUri = downloaded.uri;
+    } catch (downloadErr) {
+      console.warn('[neuralTts] local download fallback to direct uri:', downloadErr);
+      playbackUri = ttsUrl;
+    }
+
+    if (gen !== currentGen) {
+      cleanupActiveAudio();
+      return;
+    }
+
+    const player = createAudioPlayer({ uri: playbackUri });
     activePlayer = player;
 
-    const safetyMs = Math.max(22000, trimmed.length * 240);
+    const safetyMs = Math.max(24000, trimmed.length * 260);
     activeSafetyTimer = setTimeout(() => {
       if (gen !== currentGen || finishedFired) return;
       cleanupActiveAudio();

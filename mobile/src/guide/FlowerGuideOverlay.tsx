@@ -73,6 +73,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
     practiceTour,
     startPracticeTour,
     nextPracticeStep,
+    prevPracticeStep,
     exitPracticeTour,
   } = useFlowerGuideInternal();
 
@@ -188,22 +189,45 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
     dispatch({ type: 'SET_SPEAKING', speaking: false });
   }, [dispatch]);
 
-  // Narrate the opening greeting of Guided Practice Mode ONCE per screen/step (no duplicate triggers)
+  // Execute pre-scripted Guided Practice step: navigate, highlight target, apply demo fill, and speak smoothly
   useEffect(() => {
     if (!practiceTour) {
       lastSpokenTourKeyRef.current = null;
       return;
     }
     const step = practiceTour.steps[practiceTour.stepIndex];
-    const tourKey = `${state.screenId}:${practiceTour.stepIndex}:${step?.targetId ?? ''}`;
+    if (!step) return;
+
+    const tourKey = `${practiceTour.stepIndex}:${step.checkpoint}:${step.targetId ?? ''}`;
     if (lastSpokenTourKeyRef.current === tourKey) {
       return;
     }
     lastSpokenTourKeyRef.current = tourKey;
-    if (step?.spokenText) {
-      speakText(step.spokenText, { autoListenAfter: true });
+
+    if (step.route && state.screenId !== step.checkpoint) {
+      router.replace(step.route as never);
     }
-  }, [practiceTour, speakText, state.screenId]);
+
+    if (navPointerTimerRef.current) {
+      clearTimeout(navPointerTimerRef.current);
+    }
+
+    navPointerTimerRef.current = setTimeout(() => {
+      if (step.demoFill && !isForbiddenGuideTarget(step.demoFill.field)) {
+        const handler = getFieldHandler(step.demoFill.field);
+        if (handler) {
+          handler.setValue(step.demoFill.value);
+        }
+      }
+      if (step.targetId && !isForbiddenGuideTarget(step.targetId)) {
+        dispatch({ type: 'SET_POINTER', targetId: step.targetId });
+      }
+    }, 380);
+
+    if (step.spokenText) {
+      speakText(step.spokenText, { autoListenAfter: false });
+    }
+  }, [dispatch, getFieldHandler, practiceTour, router, speakText, state.screenId]);
 
   const handleNormalizedReply = useCallback(
     (requestId: number, reply: NormalizedGuideReply) => {
@@ -622,181 +646,147 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
         </View>
       ) : null}
 
-      {/* Voice-first minimalist Practice Dock (zero text walls) */}
+      {/* Pre-scripted Interactive Guided Practice Dock */}
       {!state.isOpen && practiceTour ? (
-        <View
-          style={[
-            styles.practiceHud,
-            {
-              bottom: bottomOffset + 12,
-              backgroundColor: palette.bg,
-              borderColor: palette.line,
-            },
-          ]}
-          accessible
-          accessibilityRole="alert"
-        >
-          <Text
-            style={[styles.practiceHudBody, { color: palette.ink }]}
-            numberOfLines={2}
-            maxFontSizeMultiplier={1.6}
-          >
-            {voiceErrorNote
-              ? voiceErrorNote
-              : state.status === 'recording'
-                ? recordCountdownSec !== null
-                  ? `Escuchando (${recordCountdownSec}s)`
-                  : 'Escuchando'
-                : state.status === 'thinking'
-                  ? 'Pensando'
-                  : state.responseText ??
-                    practiceTour.steps[practiceTour.stepIndex]?.spokenText}
-          </Text>
+        (() => {
+          const currentStep = practiceTour.steps[practiceTour.stepIndex];
+          const isLastStep = practiceTour.stepIndex >= practiceTour.steps.length - 1;
+          const stepNumber = practiceTour.stepIndex + 1;
+          const totalSteps = practiceTour.steps.length;
 
-          {state.pendingFill ? (
-            <View style={[styles.inlineFillRow, { backgroundColor: palette.soft }]}>
-              <Text
-                style={[styles.inlineFillText, { color: palette.ink }]}
-                numberOfLines={1}
-              >
-                {state.pendingFill.field}: {state.pendingFill.newValue}
-              </Text>
-              <Pressable
-                onPress={() => {
-                  hapticLight();
-                  handleApplyPendingFill();
-                }}
-                style={[styles.inlineFillBtn, { backgroundColor: palette.cta }]}
-                accessibilityRole="button"
-              >
-                <Text style={styles.inlineFillBtnText}>Aplicar</Text>
-              </Pressable>
-            </View>
-          ) : state.lastAppliedFill ? (
-            <View style={[styles.inlineFillRow, { backgroundColor: palette.light }]}>
-              <Text
-                style={[styles.inlineFillText, { color: palette.ink }]}
-                numberOfLines={1}
-              >
-                Listo en {state.lastAppliedFill.field}
-              </Text>
-              <Pressable
-                onPress={() => {
-                  hapticLight();
-                  handleUndoLastFill();
-                }}
-                style={[
-                  styles.inlineFillBtn,
-                  { backgroundColor: palette.bg, borderColor: palette.accent, borderWidth: 1 },
-                ]}
-                accessibilityRole="button"
-              >
-                <Text style={[styles.inlineFillBtnText, { color: palette.accent }]}>
-                  Deshacer
-                </Text>
-              </Pressable>
-            </View>
-          ) : null}
+          const handleExitPractice = () => {
+            hapticLight();
+            stopSpeech();
+            void cancelRecording();
+            setShowPracticeInput(false);
+            exitPracticeTour();
+            onSwitchEnv?.('real');
+            router.replace('/(app)');
+          };
 
-          {showPracticeInput ? (
-            <View style={styles.inputRow}>
-              <TextInput
-                value={questionText}
-                onChangeText={setQuestionText}
-                placeholder="Escribe a Amapola"
-                placeholderTextColor={palette.ink}
-                style={[
-                  styles.practiceTextInput,
-                  {
-                    color: palette.ink,
-                    borderColor: palette.line,
-                    backgroundColor: palette.light,
-                  },
-                ]}
-                returnKeyType="send"
-                onSubmitEditing={() => {
-                  setShowPracticeInput(false);
-                  void handleAskText();
-                }}
-              />
-              <Pressable
-                onPress={() => {
-                  setShowPracticeInput(false);
-                  void handleAskText();
-                }}
-                style={[styles.practiceSendBtn, { backgroundColor: palette.cta }]}
-                accessibilityRole="button"
-                accessibilityLabel="Enviar pregunta"
-              >
-                <Text style={styles.sendBtnText}>Ir</Text>
-              </Pressable>
-            </View>
-          ) : null}
+          const handleAdvanceStep = () => {
+            hapticLight();
+            stopSpeech();
+            if (isLastStep) {
+              handleExitPractice();
+            } else {
+              nextPracticeStep();
+            }
+          };
 
-          <View style={styles.practicePillRow}>
-            <Pressable
-              onPress={() => {
-                hapticLight();
-                void handleToggleRecording();
-              }}
+          return (
+            <View
               style={[
-                styles.practicePillPrimary,
+                styles.practiceHud,
                 {
-                  backgroundColor:
-                    state.status === 'recording' ? palette.accent : palette.cta,
-                  flexDirection: 'row',
-                  gap: 8,
+                  bottom: bottomOffset + 12,
+                  backgroundColor: palette.bg,
+                  borderColor: palette.line,
                 },
               ]}
-              accessibilityRole="button"
-              accessibilityLabel={
-                state.status === 'recording' ? 'Enviar audio' : 'Hablar con Amapola'
-              }
+              accessible
+              accessibilityRole="alert"
             >
-              <LucideIcon
-                name={state.status === 'recording' ? 'Square' : 'Mic'}
-                size={18}
-                color="#ffffff"
-              />
-              <Text style={styles.practicePillPrimaryText}>
-                {state.status === 'recording' ? 'Enviar' : 'Hablar'}
-              </Text>
-            </Pressable>
+              <View style={styles.practiceHudHeader}>
+                <Text style={[styles.practiceStepText, { color: palette.accent }]}>
+                  Paso {stepNumber} de {totalSteps}
+                </Text>
+                <Pressable
+                  onPress={handleExitPractice}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Salir de práctica"
+                >
+                  <Text style={[styles.practicePillSecondaryText, { color: palette.ink }]}>
+                    Salir
+                  </Text>
+                </Pressable>
+              </View>
 
-            <Pressable
-              onPress={() => {
-                hapticLight();
-                setShowPracticeInput((prev) => !prev);
-              }}
-              style={[
-                styles.practicePillSecondary,
-                { borderColor: palette.line, width: 48, flex: 0, paddingHorizontal: 0 },
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel="Escribir"
-            >
-              <LucideIcon name="PenLine" size={18} color={palette.ink} />
-            </Pressable>
-
-            <Pressable
-              onPress={() => {
-                hapticLight();
-                stopSpeech();
-                void cancelRecording();
-                setShowPracticeInput(false);
-                exitPracticeTour();
-                onSwitchEnv?.('real');
-              }}
-              style={[styles.practicePillSecondary, { borderColor: palette.line, flex: 0, paddingHorizontal: 16 }]}
-              accessibilityRole="button"
-              accessibilityLabel="Salir de práctica"
-            >
-              <Text style={[styles.practicePillSecondaryText, { color: palette.ink }]}>
-                Salir
+              <Text
+                style={[styles.practiceHudBody, { color: palette.ink }]}
+                numberOfLines={2}
+                maxFontSizeMultiplier={1.6}
+              >
+                {voiceErrorNote
+                  ? voiceErrorNote
+                  : state.status === 'recording'
+                    ? recordCountdownSec !== null
+                      ? `Escuchando (${recordCountdownSec}s)`
+                      : 'Escuchando'
+                    : state.status === 'thinking'
+                      ? 'Pensando'
+                      : state.responseText ?? currentStep?.spokenText}
               </Text>
-            </Pressable>
-          </View>
-        </View>
+
+              <View style={styles.practicePillRow}>
+                {practiceTour.stepIndex > 0 ? (
+                  <Pressable
+                    onPress={() => {
+                      hapticLight();
+                      stopSpeech();
+                      prevPracticeStep();
+                    }}
+                    style={[
+                      styles.practicePillSecondary,
+                      { borderColor: palette.line, width: 48, flex: 0, paddingHorizontal: 0 },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Paso anterior"
+                  >
+                    <LucideIcon name="ArrowLeft" size={18} color={palette.ink} />
+                  </Pressable>
+                ) : null}
+
+                <Pressable
+                  onPress={handleAdvanceStep}
+                  style={[
+                    styles.practicePillPrimary,
+                    { backgroundColor: palette.cta, flexDirection: 'row', gap: 6 },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={currentStep?.nextLabel ?? 'Siguiente'}
+                >
+                  <Text style={styles.practicePillPrimaryText}>
+                    {currentStep?.nextLabel ?? 'Siguiente'}
+                  </Text>
+                  {!isLastStep ? (
+                    <LucideIcon name="ChevronRight" size={18} color="#ffffff" />
+                  ) : null}
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    hapticLight();
+                    void handleToggleRecording();
+                  }}
+                  style={[
+                    styles.practicePillSecondary,
+                    {
+                      borderColor:
+                        state.status === 'recording' ? palette.accent : palette.line,
+                      backgroundColor:
+                        state.status === 'recording' ? palette.accent : palette.light,
+                      width: 48,
+                      flex: 0,
+                      paddingHorizontal: 0,
+                    },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    state.status === 'recording' ? 'Enviar pregunta por voz' : 'Preguntar por voz'
+                  }
+                >
+                  <LucideIcon
+                    name={state.status === 'recording' ? 'Square' : 'Mic'}
+                    size={18}
+                    color={state.status === 'recording' ? '#ffffff' : palette.ink}
+                  />
+                </Pressable>
+              </View>
+            </View>
+          );
+        })()
       ) : null}
 
       {/* Floating guide speech bubble matching ui.cjs `guide()` */}
@@ -988,9 +978,9 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
                 </View>
               )}
 
-              {/* Start Guided Practice Mode button */}
+              {/* Explicit button to enter pre-scripted Guided Practice Mode */}
               <BigButton
-                label="Iniciar práctica guiada"
+                label="Entrar a modo práctica"
                 onPress={() => {
                   onSwitchEnv?.('practica');
                   startPracticeTour(screenIdToCheckpoint(state.screenId));

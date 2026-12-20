@@ -13,21 +13,20 @@ export interface CheckpointHelpButtonProps {
 }
 
 /**
- * Crisp `?` checkpoint button that activates Guided Practice Mode (purple palette)
- * and launches the animated, voice-narrated step-by-step tour for the current screen.
+ * Quiet `?` help button that opens the contextual Ask / Guide menu
+ * WITHOUT switching into Practice Mode directly. Inside the menu,
+ * the user can ask by voice/text in Real mode or explicitly tap "Entrar a modo práctica".
  */
 export function CheckpointHelpButton({
-  checkpoint,
-  accessibilityLabel = 'Iniciar práctica guiada',
+  accessibilityLabel = 'Abrir ayuda y preguntas',
 }: CheckpointHelpButtonProps) {
-  const { env, switchEnv } = useSession();
-  const { startPracticeTour } = useFlowerGuide();
+  const { env } = useSession();
+  const { openGuide } = useFlowerGuide();
   const palette = getPalette(env);
 
   const handlePress = () => {
     hapticLight();
-    void switchEnv('practica');
-    startPracticeTour(checkpoint);
+    openGuide();
   };
 
   return (

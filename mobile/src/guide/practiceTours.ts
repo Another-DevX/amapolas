@@ -9,137 +9,88 @@ export type PracticeCheckpoint =
   | 'cash';
 
 export interface PracticeTourStep {
+  checkpoint: PracticeCheckpoint;
+  route: '/(app)' | '/(app)/charge' | '/(app)/send' | '/(app)/pockets' | '/(app)/history' | '/(app)/cash';
   targetId: string | null;
   spokenText: string;
+  nextLabel: string;
+  demoFill?: {
+    field: string;
+    value: string;
+  };
 }
 
+/**
+ * Pre-scripted, interactive 5-step guided practice journey across Amapolas.
+ * Each step navigates to the live screen, highlights the exact control, narrates
+ * smoothly via Qwen3-TTS, and offers clear interactive buttons.
+ */
+export const GUIDED_PRACTICE_PATH: PracticeTourStep[] = [
+  {
+    checkpoint: 'home',
+    route: '/(app)',
+    targetId: 'home_balance_card',
+    spokenText:
+      'Aquí ves tu plata disponible. Vamos a practicar cómo cobrar una venta.',
+    nextLabel: 'Practicar cobro',
+  },
+  {
+    checkpoint: 'charge',
+    route: '/(app)/charge',
+    targetId: 'charge_amount_input',
+    demoFill: { field: 'amount', value: '15000' },
+    spokenText:
+      'En Cobrar escribes el valor, como quince mil pesos, y generas tu código QR.',
+    nextLabel: 'Ver envíos',
+  },
+  {
+    checkpoint: 'send',
+    route: '/(app)/send',
+    targetId: 'transfer_recipient_list',
+    spokenText:
+      'En Enviar eliges el contacto y siempre revisas el resumen antes de confirmar.',
+    nextLabel: 'Ver apartados',
+  },
+  {
+    checkpoint: 'pockets',
+    route: '/(app)/pockets',
+    targetId: 'pocket_list',
+    spokenText:
+      'Con Apartados guardas plata para materiales sin sacarla de tu cuenta.',
+    nextLabel: 'Ver movimientos',
+  },
+  {
+    checkpoint: 'history',
+    route: '/(app)/history',
+    targetId: 'history_list',
+    spokenText:
+      'Aquí revisas cada venta y recibo. Ya puedes usar Amapolas con tranquilidad.',
+    nextLabel: 'Terminar práctica',
+  },
+];
+
 export const PRACTICE_TOURS: Record<PracticeCheckpoint, PracticeTourStep[]> = {
-  home: [
-    {
-      targetId: 'home_balance_card',
-      spokenText:
-        'Estás en modo práctica. Aquí arriba ves tu saldo disponible y lo que tienes guardado en apartados.',
-    },
-    {
-      targetId: 'action_charge',
-      spokenText:
-        'Toca Cobrar para crear un código QR y recibir pagos de tus clientes al instante.',
-    },
-    {
-      targetId: 'action_transfer',
-      spokenText:
-        'Usa Enviar para pasar dinero a tus contactos o a cualquier cuenta Stellar.',
-    },
-    {
-      targetId: 'action_pockets',
-      spokenText:
-        'En Apartados puedes separar plata para arriendo, insumos o metas sin gastarla por error.',
-    },
-  ],
-  charge: [
-    {
-      targetId: 'charge_amount_input',
-      spokenText:
-        'Escribe aquí el valor que vas a cobrar usando el teclado numérico.',
-    },
-    {
-      targetId: 'charge_note_input',
-      spokenText:
-        'Si quieres, agrega una nota corta para recordar qué vendiste.',
-    },
-    {
-      targetId: 'charge_generate_btn',
-      spokenText:
-        'Cuando estés lista, toca Crear código QR para mostrárselo a tu cliente.',
-    },
-  ],
-  send: [
-    {
-      targetId: 'transfer_recipient_list',
-      spokenText:
-        'Elige un contacto de tu lista o pega una dirección Stellar de destino.',
-    },
-    {
-      targetId: 'transfer_amount_input',
-      spokenText:
-        'Ingresa el monto que quieres enviar. Siempre te mostraremos un resumen antes de confirmar.',
-    },
-    {
-      targetId: 'transfer_review_btn',
-      spokenText:
-        'Toca Revisar para verificar el destinatario y el valor antes de firmar el envío.',
-    },
-  ],
-  pockets: [
-    {
-      targetId: 'pockets_summary',
-      spokenText:
-        'Aquí ves cuánto dinero tienes separado en tus apartados y cuánto queda libre.',
-    },
-    {
-      targetId: 'pockets_create_btn',
-      spokenText:
-        'Toca Crear apartado para separar plata con un nombre, como Arriendo o Ahorro.',
-    },
-  ],
-  history: [
-    {
-      targetId: 'history_filters',
-      spokenText:
-        'Usa estos filtros para ver solo entradas, salidas, apartados o movimientos de efectivo.',
-    },
-    {
-      targetId: 'history_list',
-      spokenText:
-        'Aquí aparecen todos tus cobros, envíos y movimientos. Toca cualquiera para ver su recibo.',
-    },
-  ],
-  cash: [
-    {
-      targetId: 'cash_direction_toggle',
-      spokenText:
-        'Elige si quieres Ingresar efectivo a tu billetera o Retirar efectivo en un punto.',
-    },
-    {
-      targetId: 'cash_amount_input',
-      spokenText:
-        'Escribe el monto y revisa la cotización antes de generar tu código de retiro.',
-    },
-  ],
+  home: GUIDED_PRACTICE_PATH,
+  charge: GUIDED_PRACTICE_PATH,
+  send: GUIDED_PRACTICE_PATH,
+  pockets: GUIDED_PRACTICE_PATH,
+  history: GUIDED_PRACTICE_PATH,
+  cash: GUIDED_PRACTICE_PATH,
 };
 
 export const PRACTICE_SUGGESTED_REPLIES: Record<PracticeCheckpoint, string[]> = {
-  home: [
-    'Practicar cobro de $15.000',
-    'Muéstrame cómo enviar',
-    '¿Cómo aparto plata?',
-  ],
-  charge: [
-    'Cobrar $25.000 por arepas',
-    '¿Cómo muestro el QR?',
-    'Volver al inicio',
-  ],
-  send: [
-    'Enviar $10.000 a María',
-    '¿Cómo reviso antes de firmar?',
-    'Ir a cobrar',
-  ],
-  pockets: [
-    'Apartar $50.000 para arriendo',
-    '¿Puedo sacar plata del apartado?',
-    'Volver al inicio',
-  ],
-  history: [
-    '¿Cómo veo solo mis cobros?',
-    '¿Dónde está el recibo?',
-    'Practicar un cobro',
-  ],
-  cash: [
-    'Retirar $30.000 en efectivo',
-    '¿Cómo ingreso efectivo?',
-    'Volver al inicio',
-  ],
+  home: ['Practicar cobro de $15.000', 'Ver cómo enviar', 'Cómo apartar plata'],
+  charge: ['Cobrar $15.000', 'Cómo muestro el QR', 'Volver al inicio'],
+  send: ['Cómo reviso antes de confirmar', 'Ir a cobrar', 'Volver al inicio'],
+  pockets: ['Apartar $6.000 para materiales', 'Cómo liberar un apartado', 'Volver al inicio'],
+  history: ['Dónde veo el recibo', 'Practicar un cobro', 'Volver al inicio'],
+  cash: ['Cómo funciona el efectivo', 'Volver al inicio'],
 };
+
+export function checkpointToStartIndex(checkpoint: PracticeCheckpoint): number {
+  const idx = GUIDED_PRACTICE_PATH.findIndex((step) => step.checkpoint === checkpoint);
+  return idx >= 0 ? idx : 0;
+}
 
 export function screenIdToCheckpoint(screenId: GuideScreenId): PracticeCheckpoint {
   switch (screenId) {
