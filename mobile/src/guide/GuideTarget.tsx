@@ -37,11 +37,18 @@ export const GuideTarget: React.FC<GuideTargetProps> = ({ targetId, children, st
     [measureAndRegister],
   );
 
-  // Re-measure when this target is actively pointed at (in case of scroll/keyboard shift)
+  // Re-measure when this target is actively pointed at (in case of scroll/keyboard/navigation shifts)
   useEffect(() => {
-    if (!forbidden && state.activePointerTargetId === targetId) {
-      measureAndRegister();
+    if (forbidden || state.activePointerTargetId !== targetId) {
+      return;
     }
+    measureAndRegister();
+    const raf = requestAnimationFrame(() => measureAndRegister());
+    const delayed = setTimeout(measureAndRegister, 320);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(delayed);
+    };
   }, [forbidden, state.activePointerTargetId, targetId, measureAndRegister]);
 
   useEffect(() => {

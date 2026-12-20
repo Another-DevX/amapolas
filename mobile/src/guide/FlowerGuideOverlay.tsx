@@ -7,11 +7,22 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { AudioModule, RecordingPresets, useAudioRecorder } from 'expo-audio';
 import { File } from 'expo-file-system';
 import { useRouter } from 'expo-router';
+import Animated, {
+  Easing,
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BigButton } from '../components/BigButton';
 import { ListRow } from '../components/ListRow';
@@ -49,11 +60,55 @@ const WAVEFORM_BARS = Array.from({ length: 25 }, (_, idx) => {
   return Math.round(12 + Math.abs(Math.cos(i * 2.1)) * 68 * (1 - Math.abs(i) / 13));
 });
 
+/**
+ * Animated recording waveform bars. Reduction of motion keeps the bars static.
+ */
+const WaveformBar: React.FC<{
+  height: number;
+  index: number;
+  color: string;
+  reduceMotion: boolean;
+}> = ({ height, index, color, reduceMotion }) => {
+  const scaleY = useSharedValue(1);
+
+  useEffect(() => {
+    cancelAnimation(scaleY);
+    if (reduceMotion) {
+      scaleY.value = 1;
+      return;
+    }
+    const peak = index % 2 === 0 ? 1 : 0.82;
+    const duration = 360 + (index % 5) * 90;
+    scaleY.value = withDelay(
+      index * 35,
+      withRepeat(
+        withSequence(
+          withTiming(peak, { duration, easing: Easing.inOut(Easing.sin) }),
+          withTiming(0.32, { duration, easing: Easing.inOut(Easing.sin) }),
+        ),
+        -1,
+        true,
+      ),
+    );
+    return () => cancelAnimation(scaleY);
+  }, [index, reduceMotion, scaleY]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scaleY: scaleY.value }],
+  }));
+
+  return (
+    <Animated.View
+      style={[styles.waveBar, { height, backgroundColor: color }, animatedStyle]}
+    />
+  );
+};
+
 export interface FlowerGuideOverlayProps {
   env?: EnvMode;
   userId?: string;
   apiBaseUrl?: string;
-  onSwitchEnv?: (nextEnv: EnvMode) => void;
+  onSwitchEnv?: (nextEnv: EnvMode) => Promise<void> | void;
 }
 
 export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
@@ -75,10 +130,13 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
     nextPracticeStep,
     prevPracticeStep,
     exitPracticeTour,
+    preferences,
+    setPreference,
   } = useFlowerGuideInternal();
 
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const palette = getPalette(env);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
@@ -87,7 +145,6 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
   const [showTextInput, setShowTextInput] = useState(false);
   const [isEditingFill, setIsEditingFill] = useState(false);
   const [editFillDraft, setEditFillDraft] = useState('');
-  const [isMuted, setIsMuted] = useState(false);
   const [floatingTip, setFloatingTip] = useState<string | null>(null);
   const [voiceErrorNote, setVoiceErrorNote] = useState<string | null>(null);
   const [recordCountdownSec, setRecordCountdownSec] = useState<number | null>(null);
@@ -153,7 +210,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
         autoListenTimerRef.current = null;
       }
       stopNeuralTts();
-      if (isMuted || !text.trim()) {
+      if (!preferences.readAloud || !text.trim()) {
         return;
       }
       void speakWithNeuralTts(text, {
@@ -176,7 +233,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
         },
       });
     },
-    [apiBaseUrl, dispatch, isMuted],
+    [apiBaseUrl, dispatch, preferences.readAloud],
   );
 
   const stopSpeech = useCallback(() => {
@@ -597,6 +654,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
   const quickOptions = getLocalQuickOptions(state.screenId);
   const sheetTitle = SCREEN_GUIDE_TITLE[state.screenId] ?? '¿Qué necesitas?';
   const bottomOffset = Math.max(insets.bottom, 10) + keyboardHeight;
+  const sheetMaxHeight = Math.max(280, Math.min(540, windowHeight - bottomOffset - 130));
 
   const avatarMode: PoppyAvatarMode =
     state.status === 'recording'
@@ -606,7 +664,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
         : state.status === 'thinking'
           ? 'thinking'
           : 'idle';
-  const showAvatarCall = Boolean(practiceTour) || avatarMode !== 'idle';
+  const showAvatarCall = !practiceTour && avatarMode !== 'idle';
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
@@ -616,11 +674,13 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
       ) : null}
 
       {/* Fullscreen visual pointer overlay — NEVER captures touches */}
-      <GuideCursorOverlay
-        rect={activeRect}
-        reduceMotion={reduceMotion}
-        env={env}
-      />
+      {preferences.showGuideVisual ? (
+        <GuideCursorOverlay
+          rect={activeRect}
+          reduceMotion={reduceMotion}
+          env={env}
+        />
+      ) : null}
 
       {/* Floating Video-Call PiP Avatar ("Amapola") */}
       {showAvatarCall ? (
@@ -657,9 +717,12 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
             hapticLight();
             stopSpeech();
             void cancelRecording();
+            const returnEnv = practiceTour.returnEnv;
             exitPracticeTour();
-            onSwitchEnv?.('real');
             router.replace('/(app)');
+            if (returnEnv === 'real' && env !== 'real') {
+              void onSwitchEnv?.('real');
+            }
           };
 
           const handleAdvanceStep = () => {
@@ -684,12 +747,35 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
               ]}
             >
               <View style={styles.practiceHudHeader}>
-                <Text
-                  style={[styles.practiceStepText, { color: palette.accent }]}
-                  maxFontSizeMultiplier={1.6}
+                <View
+                  style={[
+                    styles.practiceAvatar,
+                    { backgroundColor: palette.soft, borderColor: palette.line },
+                  ]}
                 >
-                  Paso {stepNumber} de {totalSteps}
-                </Text>
+                  <PoppyIcon env={env} size={32} />
+                </View>
+                <View style={styles.practiceHeaderText}>
+                  <Text
+                    style={[styles.practiceStepText, { color: palette.accent }]}
+                    maxFontSizeMultiplier={2}
+                  >
+                    Paso {stepNumber} de {totalSteps}
+                  </Text>
+                  <Text
+                    style={[styles.practiceStatusText, { color: palette.ink }]}
+                    maxFontSizeMultiplier={2}
+                    accessibilityLiveRegion="polite"
+                  >
+                    {avatarMode === 'speaking'
+                      ? 'Amapola habla'
+                      : avatarMode === 'listening'
+                        ? 'Amapola escucha'
+                        : avatarMode === 'thinking'
+                          ? 'Amapola piensa'
+                          : 'Guía de práctica'}
+                  </Text>
+                </View>
                 <Pressable
                   onPress={handleExitPractice}
                   accessibilityRole="button"
@@ -698,7 +784,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
                 >
                   <Text
                     style={[styles.practiceExitText, { color: palette.ink }]}
-                    maxFontSizeMultiplier={1.6}
+                    maxFontSizeMultiplier={2}
                   >
                     Salir
                   </Text>
@@ -708,7 +794,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
               <Text
                 style={[styles.practiceHudBody, { color: palette.ink }]}
                 numberOfLines={3}
-                maxFontSizeMultiplier={1.6}
+                maxFontSizeMultiplier={2}
                 accessibilityLiveRegion="polite"
               >
                 {voiceErrorNote
@@ -842,6 +928,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
             styles.sheetContainer,
             {
               bottom: bottomOffset + 104,
+              maxHeight: sheetMaxHeight,
               backgroundColor: palette.bg,
               borderColor: palette.line,
             },
@@ -862,17 +949,18 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
                 if (state.status === 'speaking') {
                   stopSpeech();
                 } else {
-                  setIsMuted((prev) => !prev);
+                  setPreference('readAloud', !preferences.readAloud);
                 }
               }}
               style={[styles.voiceToggle, { backgroundColor: palette.light }]}
               accessibilityRole="button"
-              accessibilityLabel={isMuted ? 'Activar voz' : 'Silenciar voz'}
+              accessibilityLabel={preferences.readAloud ? 'Silenciar voz' : 'Activar voz'}
+              accessibilityState={{ selected: preferences.readAloud }}
             >
               <LucideIcon
-                name="Volume2"
-                size={20}
-                color={isMuted ? palette.line : palette.ink}
+                name={preferences.readAloud ? 'Volume2' : 'VolumeX'}
+                size={24}
+                color={preferences.readAloud ? palette.ink : palette.accent}
               />
             </Pressable>
           </View>
@@ -882,12 +970,12 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
             <View style={styles.recordingBody}>
               <View style={styles.waveformRow}>
                 {WAVEFORM_BARS.map((h, idx) => (
-                  <View
+                  <WaveformBar
                     key={idx}
-                    style={[
-                      styles.waveBar,
-                      { height: h, backgroundColor: palette.accent },
-                    ]}
+                    height={h}
+                    index={idx}
+                    color={palette.accent}
+                    reduceMotion={reduceMotion}
                   />
                 ))}
               </View>
@@ -913,7 +1001,11 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
               />
             </View>
           ) : (
-            <ScrollView style={styles.sheetBody} keyboardShouldPersistTaps="handled">
+            <ScrollView
+              style={styles.sheetBody}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
               {/* Up to 3 local quick options as ListRow with CircleHelp */}
               <View style={styles.quickList}>
                 {quickOptions.map((opt, idx) => (
@@ -982,8 +1074,13 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
               <BigButton
                 label="Entrar a modo práctica"
                 onPress={() => {
-                  onSwitchEnv?.('practica');
-                  startPracticeTour(screenIdToCheckpoint(state.screenId));
+                  void (async () => {
+                    const returnEnv = env;
+                    if (env !== 'practica') {
+                      await onSwitchEnv?.('practica');
+                    }
+                    startPracticeTour(screenIdToCheckpoint(state.screenId), returnEnv);
+                  })();
                 }}
                 env={env}
                 variant="secondary"
@@ -1440,17 +1537,33 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: 10,
+  },
+  practiceAvatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  practiceHeaderText: {
+    flex: 1,
+    gap: 1,
   },
   practiceStepText: {
-    flex: 1,
     fontFamily: FONTS.sansBold,
     fontSize: 18,
-    lineHeight: 24,
+    lineHeight: 23,
+  },
+  practiceStatusText: {
+    fontFamily: FONTS.sansSemiBold,
+    fontSize: 18,
+    lineHeight: 23,
   },
   practiceExitBtn: {
     minWidth: 52,
-    minHeight: 48,
+    minHeight: 52,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 10,

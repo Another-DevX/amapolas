@@ -33,7 +33,7 @@ export default function AppGroupLayout() {
         <FlowerGuideOverlay
           env={session.env}
           userId={session.userId}
-          onSwitchEnv={(nextEnv) => void switchEnv(nextEnv)}
+          onSwitchEnv={(nextEnv) => switchEnv(nextEnv)}
         />
       </View>
     </FlowerGuideProvider>

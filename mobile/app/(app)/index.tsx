@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Linking,
   Modal,
   Pressable,
@@ -31,11 +32,13 @@ export default function HomeScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { session, env, signOut, switchEnv, resetFlow } = useSession();
-  const { registerScreen, openGuide, startPracticeTour } = useFlowerGuide();
+  const { registerScreen, openGuide, startPracticeTour, preferences, setPreference } =
+    useFlowerGuide();
   const palette = getPalette(env);
 
   const [balanceHidden, setBalanceHidden] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuView, setMenuView] = useState<'menu' | 'preferences'>('menu');
 
   const { data: summary, isLoading, isError, refetch } = useAccountSummary();
 
@@ -54,17 +57,51 @@ export default function HomeScreen() {
     );
   }, [registerScreen]);
 
-  const handleLogout = async () => {
+  const closeMenu = () => {
     setMenuOpen(false);
+    setMenuView('menu');
+  };
+
+  const handleLogout = async () => {
+    closeMenu();
     await signOut();
     router.replace('/(auth)/login');
   };
 
   const handleResetFlow = async () => {
-    setMenuOpen(false);
+    closeMenu();
     await resetFlow();
     queryClient.clear();
     router.replace('/(auth)/login');
+  };
+
+  const confirmResetFlow = () => {
+    Alert.alert(
+      '¿Reiniciar flujo?',
+      'Se borrarán los datos de prueba de este teléfono y volverás al acceso con Google.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Reiniciar',
+          style: 'destructive',
+          onPress: () => void handleResetFlow(),
+        },
+      ],
+    );
+  };
+
+  const handleStartPractice = async () => {
+    const returnEnv = env;
+    closeMenu();
+    if (env !== 'practica') {
+      await switchEnv('practica');
+    }
+    startPracticeTour('home', returnEnv);
+  };
+
+  const handleToggleEnv = async () => {
+    const nextEnv = env === 'practica' ? 'real' : 'practica';
+    await switchEnv(nextEnv);
   };
 
   const publicKey =
@@ -246,116 +283,171 @@ export default function HomeScreen() {
       <Modal
         visible={menuOpen}
         animationType="slide"
-        onRequestClose={() => setMenuOpen(false)}
+        onRequestClose={() => {
+          if (menuView === 'preferences') {
+            setMenuView('menu');
+          } else {
+            closeMenu();
+          }
+        }}
       >
-        <ScreenShell
-          title="Mi billetera"
-          onBack={() => setMenuOpen(false)}
-          env={env}
-          reserveFlowerSpace={false}
-        >
-          <View style={[styles.addressBox, { backgroundColor: palette.light }]}>
-            <View style={styles.walletStatusRow}>
-              <Text
-                style={[styles.addressTitle, { color: palette.ink }]}
-                maxFontSizeMultiplier={2}
-              >
-                {summary?.horizonSynced
-                  ? 'Stellar Testnet · En línea'
-                  : 'Stellar Testnet'}
-              </Text>
-              {summary?.xlmBalance ? (
-                <Text style={[styles.xlmPill, { color: palette.accent }]}>
-                  {Number(summary.xlmBalance).toFixed(2)} XLM
+        {menuView === 'preferences' ? (
+          <ScreenShell
+            title="Preferencias"
+            onBack={() => setMenuView('menu')}
+            env={env}
+            reserveFlowerSpace={false}
+          >
+            <Text
+              style={[styles.preferencesIntro, { color: palette.ink }]}
+              maxFontSizeMultiplier={2}
+            >
+              Ajusta cómo te acompaña la guía en tus consultas y en el recorrido guiado.
+            </Text>
+            <View style={styles.menuList}>
+              <ListRow
+                title="Leer en voz alta"
+                subtitle="La guía y el recorrido hablan con voz colombiana"
+                icon="Volume2"
+                value={preferences.readAloud ? 'Sí' : 'No'}
+                env={env}
+                accessibilityLabel={`Leer en voz alta: ${preferences.readAloud ? 'Sí' : 'No'}. Tocar para cambiar`}
+                onPress={() => setPreference('readAloud', !preferences.readAloud)}
+              />
+              <ListRow
+                title="Reducir movimiento"
+                subtitle="Sin animaciones de cursor, avatar ni destellos"
+                icon="Pause"
+                value={preferences.reduceMotion ? 'Sí' : 'No'}
+                env={env}
+                accessibilityLabel={`Reducir movimiento: ${preferences.reduceMotion ? 'Sí' : 'No'}. Tocar para cambiar`}
+                onPress={() => setPreference('reduceMotion', !preferences.reduceMotion)}
+              />
+              <ListRow
+                title="Guía visual"
+                subtitle="Resalta el control señalado en la pantalla"
+                icon="Eye"
+                value={preferences.showGuideVisual ? 'Sí' : 'No'}
+                env={env}
+                accessibilityLabel={`Guía visual: ${preferences.showGuideVisual ? 'Sí' : 'No'}. Tocar para cambiar`}
+                onPress={() => setPreference('showGuideVisual', !preferences.showGuideVisual)}
+              />
+              <ListRow
+                title="Reiniciar flujo"
+                subtitle="Borra los datos de prueba y vuelve al acceso"
+                icon="RefreshCw"
+                env={env}
+                onPress={confirmResetFlow}
+              />
+            </View>
+          </ScreenShell>
+        ) : (
+          <ScreenShell
+            title="Mi billetera"
+            onBack={closeMenu}
+            env={env}
+            reserveFlowerSpace={false}
+          >
+            <View style={[styles.addressBox, { backgroundColor: palette.light }]}>
+              <View style={styles.walletStatusRow}>
+                <Text
+                  style={[styles.addressTitle, { color: palette.ink }]}
+                  maxFontSizeMultiplier={2}
+                >
+                  {summary?.horizonSynced
+                    ? 'Stellar Testnet · En línea'
+                    : 'Stellar Testnet'}
                 </Text>
+                {summary?.xlmBalance ? (
+                  <Text style={[styles.xlmPill, { color: palette.accent }]}>
+                    {Number(summary.xlmBalance).toFixed(2)} XLM
+                  </Text>
+                ) : null}
+              </View>
+
+              <Pressable
+                onPress={() => void Share.share({ message: publicKey })}
+                accessibilityRole="button"
+                accessibilityLabel="Compartir dirección Stellar"
+                style={styles.addressCopy}
+              >
+                <Text
+                  style={[styles.addressValue, { color: palette.ink }]}
+                  maxFontSizeMultiplier={2}
+                >
+                  {truncateAddress(publicKey)}
+                </Text>
+              </Pressable>
+
+              {explorerAccountUrl ? (
+                <Pressable
+                  onPress={() => void Linking.openURL(explorerAccountUrl)}
+                  accessibilityRole="link"
+                  style={styles.explorerLink}
+                >
+                  <Text style={[styles.explorerLinkText, { color: palette.cta }]}>
+                    Ver cuenta en Stellar Expert ↗
+                  </Text>
+                </Pressable>
               ) : null}
             </View>
 
-            <Pressable
-              onPress={() => void Share.share({ message: publicKey })}
-              accessibilityRole="button"
-              accessibilityLabel="Compartir dirección Stellar"
-            >
-              <Text
-                style={[styles.addressValue, { color: palette.ink }]}
-                maxFontSizeMultiplier={2}
-              >
-                {truncateAddress(publicKey)}
-              </Text>
-            </Pressable>
-
-            {explorerAccountUrl ? (
-              <Pressable
-                onPress={() => void Linking.openURL(explorerAccountUrl)}
-                accessibilityRole="link"
-                style={styles.explorerLink}
-              >
-                <Text style={[styles.explorerLinkText, { color: palette.cta }]}>
-                  Ver cuenta en Stellar Expert ↗
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
-
-          <View style={styles.menuList}>
-            <ListRow
-              title="Modo Práctica Guiado"
-              subtitle="Recorrido con voz sin dinero real"
-              icon="CircleHelp"
-              env={env}
-              onPress={() => {
-                setMenuOpen(false);
-                void switchEnv('practica');
-                startPracticeTour('home');
-              }}
-            />
-            <ListRow
-              title="Modo de pantalla"
-              subtitle={
-                env === 'practica'
-                  ? 'Práctica (Morado) · Toca para Real'
-                  : 'Real · Revisión (Verde) · Toca para Práctica'
-              }
-              icon="RefreshCw"
-              env={env}
-              onPress={() => {
-                void switchEnv(env === 'practica' ? 'real' : 'practica');
-              }}
-            />
-            <ListRow
-              title="Preferencias de guía"
-              icon="Settings"
-              env={env}
-              onPress={() => {
-                setMenuOpen(false);
-                openGuide();
-              }}
-            />
-            <ListRow
-              title="Ayuda"
-              icon="CircleHelp"
-              env={env}
-              onPress={() => {
-                setMenuOpen(false);
-                openGuide();
-              }}
-            />
-            <ListRow
-              title="Reiniciar flujo"
-              subtitle="Volver al inicio del piloto"
-              icon="RefreshCw"
-              env={env}
-              onPress={() => void handleResetFlow()}
-            />
-            <ListRow
-              title="Cerrar sesión"
-              icon="LogOut"
-              env={env}
-              onPress={handleLogout}
-              testID="home-action-logout"
-            />
-          </View>
-        </ScreenShell>
+            <View style={styles.menuList}>
+              <ListRow
+                title={
+                  env === 'practica'
+                    ? 'Repetir recorrido guiado'
+                    : 'Probar en modo práctica'
+                }
+                subtitle="5 pasos con voz · Sin dinero real"
+                icon="Play"
+                env={env}
+                onPress={() => void handleStartPractice()}
+                testID="home-action-practice"
+              />
+              <ListRow
+                title={
+                  env === 'practica'
+                    ? 'Ver cuenta real (revisión)'
+                    : 'Cambiar a modo práctica'
+                }
+                subtitle={
+                  env === 'practica'
+                    ? 'Verde · Pagos reales deshabilitados'
+                    : 'Morado · Sin dinero real'
+                }
+                icon={env === 'practica' ? 'Eye' : 'RefreshCw'}
+                env={env}
+                onPress={() => void handleToggleEnv()}
+                testID="home-action-env"
+              />
+              <ListRow
+                title="Preferencias de guía"
+                subtitle="Voz, movimiento y guía visual"
+                icon="Settings"
+                env={env}
+                onPress={() => setMenuView('preferences')}
+              />
+              <ListRow
+                title="Ayuda"
+                subtitle="Preguntas frecuentes y guía por voz"
+                icon="CircleHelp"
+                env={env}
+                onPress={() => {
+                  closeMenu();
+                  openGuide();
+                }}
+              />
+              <ListRow
+                title="Cerrar sesión"
+                icon="LogOut"
+                env={env}
+                onPress={handleLogout}
+                testID="home-action-logout"
+              />
+            </View>
+          </ScreenShell>
+        )}
       </Modal>
     </ScreenShell>
   );
@@ -390,7 +482,7 @@ const styles = StyleSheet.create({
   },
   heroCard: {
     borderRadius: 22,
-    minHeight: 210,
+    minHeight: 220,
     padding: 20,
     overflow: 'hidden',
     justifyContent: 'space-between',
@@ -398,8 +490,8 @@ const styles = StyleSheet.create({
   },
   plantBackdrop: {
     position: 'absolute',
-    right: -12,
-    top: 8,
+    right: -4,
+    top: -6,
   },
   heroTopRow: {
     flexDirection: 'row',
@@ -451,11 +543,21 @@ const styles = StyleSheet.create({
   menuList: {
     marginTop: 8,
   },
+  preferencesIntro: {
+    fontFamily: FONTS.sans,
+    fontSize: 18,
+    lineHeight: 26,
+    opacity: 0.86,
+  },
   addressBox: {
-    borderRadius: 15,
+    borderRadius: 16,
     padding: 16,
     gap: 6,
     marginTop: 4,
+  },
+  addressCopy: {
+    minHeight: 52,
+    justifyContent: 'center',
   },
   walletStatusRow: {
     flexDirection: 'row',

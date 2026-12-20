@@ -9,6 +9,7 @@ import React, {
   useState,
 } from 'react';
 import { AccessibilityInfo } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { POINTER_DURATION_MS } from './GuideCursorOverlay';
 import { guideReducer, initialGuideState, type GuideAction } from './guideReducer';
 import {
@@ -20,12 +21,28 @@ import {
 } from './practiceTours';
 import { isForbiddenGuideTarget } from './safety';
 import type { FieldHandler, GuideScreenId, GuideState, TargetRect } from './types';
+import type { EnvMode } from '../theme/tokens';
 
 export interface ActivePracticeTour {
   checkpoint: PracticeCheckpoint;
   stepIndex: number;
   steps: PracticeTourStep[];
+  /** Environment to return to when the guided tour ends. */
+  returnEnv: EnvMode;
 }
+
+export interface GuidePreferences {
+  readAloud: boolean;
+  reduceMotion: boolean;
+  showGuideVisual: boolean;
+}
+
+const PREFERENCES_STORAGE_KEY = 'amapolas_guide_preferences_v1';
+const DEFAULT_PREFERENCES: GuidePreferences = {
+  readAloud: true,
+  reduceMotion: false,
+  showGuideVisual: true,
+};
 
 export interface FlowerGuidePublicApi {
   registerScreen: (
@@ -39,11 +56,13 @@ export interface FlowerGuidePublicApi {
   openGuide: () => void;
   closeGuide: () => void;
   practiceTour: ActivePracticeTour | null;
-  startPracticeTour: (checkpoint: PracticeCheckpoint) => void;
+  startPracticeTour: (checkpoint: PracticeCheckpoint, returnEnv?: EnvMode) => void;
   nextPracticeStep: () => void;
   prevPracticeStep: () => void;
   exitPracticeTour: () => void;
   state: GuideState;
+  preferences: GuidePreferences;
+  setPreference: (key: keyof GuidePreferences, enabled: boolean) => void;
 }
 
 interface FlowerGuideInternalApi extends FlowerGuidePublicApi {
@@ -52,6 +71,7 @@ interface FlowerGuideInternalApi extends FlowerGuidePublicApi {
   registerTargetRect: (targetId: string, rect: TargetRect) => void;
   unregisterTargetRect: (targetId: string) => void;
   getTargetRect: (targetId: string) => TargetRect | null;
+  targetRectsVersion: number;
   getFieldHandler: (fieldName: string) => FieldHandler | undefined;
   schedulePointerClear: () => void;
   nextRequestId: () => number;
@@ -65,8 +85,11 @@ export interface FlowerGuideProviderProps {
 
 export const FlowerGuideProvider: React.FC<FlowerGuideProviderProps> = ({ children }) => {
   const [state, dispatch] = useReducer(guideReducer, initialGuideState);
-  const [reduceMotion, setReduceMotion] = useState(false);
+  const [systemReduceMotion, setSystemReduceMotion] = useState(false);
+  const [preferences, setPreferences] = useState<GuidePreferences>(DEFAULT_PREFERENCES);
   const [practiceTour, setPracticeTour] = useState<ActivePracticeTour | null>(null);
+  const [targetRectsVersion, setTargetRectsVersion] = useState(0);
+  const reduceMotion = systemReduceMotion || preferences.reduceMotion;
 
   const targetRectsRef = useRef<Map<string, TargetRect>>(new Map());
   const fieldHandlersRef = useRef<Map<string, FieldHandler>>(new Map());
@@ -78,7 +101,7 @@ export const FlowerGuideProvider: React.FC<FlowerGuideProviderProps> = ({ childr
     AccessibilityInfo.isReduceMotionEnabled()
       .then((enabled) => {
         if (mounted) {
-          setReduceMotion(Boolean(enabled));
+          setSystemReduceMotion(Boolean(enabled));
         }
       })
       .catch(() => {
@@ -88,7 +111,7 @@ export const FlowerGuideProvider: React.FC<FlowerGuideProviderProps> = ({ childr
     const subscription = AccessibilityInfo.addEventListener(
       'reduceMotionChanged',
       (enabled) => {
-        setReduceMotion(Boolean(enabled));
+        setSystemReduceMotion(Boolean(enabled));
       },
     );
 
@@ -100,6 +123,41 @@ export const FlowerGuideProvider: React.FC<FlowerGuideProviderProps> = ({ childr
       }
     };
   }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    AsyncStorage.getItem(PREFERENCES_STORAGE_KEY)
+      .then((raw) => {
+        if (!mounted || !raw) return;
+        const parsed = JSON.parse(raw) as Partial<GuidePreferences>;
+        setPreferences({
+          readAloud: typeof parsed.readAloud === 'boolean' ? parsed.readAloud : DEFAULT_PREFERENCES.readAloud,
+          reduceMotion:
+            typeof parsed.reduceMotion === 'boolean' ? parsed.reduceMotion : DEFAULT_PREFERENCES.reduceMotion,
+          showGuideVisual:
+            typeof parsed.showGuideVisual === 'boolean'
+              ? parsed.showGuideVisual
+              : DEFAULT_PREFERENCES.showGuideVisual,
+        });
+      })
+      .catch(() => {
+        // Keep defaults when local preferences are unavailable.
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const setPreference = useCallback(
+    (key: keyof GuidePreferences, enabled: boolean) => {
+      setPreferences((prev) => {
+        const next = { ...prev, [key]: enabled };
+        void AsyncStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+        return next;
+      });
+    },
+    [],
+  );
 
   const schedulePointerClear = useCallback(() => {
     if (pointerTimerRef.current) {
@@ -145,11 +203,25 @@ export const FlowerGuideProvider: React.FC<FlowerGuideProviderProps> = ({ childr
     if (!trimmed || isForbiddenGuideTarget(trimmed)) {
       return;
     }
+    const previous = targetRectsRef.current.get(trimmed);
+    if (
+      previous &&
+      previous.x === rect.x &&
+      previous.y === rect.y &&
+      previous.width === rect.width &&
+      previous.height === rect.height
+    ) {
+      return;
+    }
     targetRectsRef.current.set(trimmed, rect);
+    setTargetRectsVersion((v) => v + 1);
   }, []);
 
   const unregisterTargetRect = useCallback((targetId: string) => {
-    targetRectsRef.current.delete(targetId.trim());
+    const trimmed = targetId.trim();
+    if (targetRectsRef.current.delete(trimmed)) {
+      setTargetRectsVersion((v) => v + 1);
+    }
   }, []);
 
   const getTargetRect = useCallback((targetId: string): TargetRect | null => {
@@ -185,7 +257,7 @@ export const FlowerGuideProvider: React.FC<FlowerGuideProviderProps> = ({ childr
     dispatch({ type: 'CLOSE_GUIDE' });
   }, []);
 
-  const startPracticeTour = useCallback((checkpoint: PracticeCheckpoint) => {
+  const startPracticeTour = useCallback((checkpoint: PracticeCheckpoint, returnEnv: EnvMode = 'practica') => {
     if (pointerTimerRef.current) {
       clearTimeout(pointerTimerRef.current);
       pointerTimerRef.current = null;
@@ -199,6 +271,7 @@ export const FlowerGuideProvider: React.FC<FlowerGuideProviderProps> = ({ childr
       checkpoint,
       stepIndex: startIdx,
       steps,
+      returnEnv,
     });
     const firstTarget = steps[startIdx]?.targetId ?? null;
     if (firstTarget && !isForbiddenGuideTarget(firstTarget)) {
@@ -266,11 +339,14 @@ export const FlowerGuideProvider: React.FC<FlowerGuideProviderProps> = ({ childr
       prevPracticeStep,
       exitPracticeTour,
       state,
+      preferences,
+      setPreference,
       dispatch,
       reduceMotion,
       registerTargetRect,
       unregisterTargetRect,
       getTargetRect,
+      targetRectsVersion,
       getFieldHandler,
       schedulePointerClear,
       nextRequestId,
@@ -288,10 +364,13 @@ export const FlowerGuideProvider: React.FC<FlowerGuideProviderProps> = ({ childr
       prevPracticeStep,
       exitPracticeTour,
       state,
+      preferences,
+      setPreference,
       reduceMotion,
       registerTargetRect,
       unregisterTargetRect,
       getTargetRect,
+      targetRectsVersion,
       getFieldHandler,
       schedulePointerClear,
       nextRequestId,
@@ -327,6 +406,8 @@ export function useFlowerGuide(): FlowerGuidePublicApi {
     prevPracticeStep,
     exitPracticeTour,
     state,
+    preferences,
+    setPreference,
   } = useFlowerGuideInternal();
 
   return {
@@ -342,5 +423,7 @@ export function useFlowerGuide(): FlowerGuidePublicApi {
     prevPracticeStep,
     exitPracticeTour,
     state,
+    preferences,
+    setPreference,
   };
 }
