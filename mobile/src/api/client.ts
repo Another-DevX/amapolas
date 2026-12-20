@@ -98,6 +98,11 @@ export function getDefaultApiBaseUrl(): string {
   return process.env.EXPO_PUBLIC_API_URL || 'http://127.0.0.1:3000';
 }
 
+const ReleaseTransferResponseSchema = z.object({
+  idempotencyKey: z.string().optional(),
+  released: z.boolean(),
+});
+
 export class AmapolasApiClient {
   private readonly baseUrl: string;
   private readonly userId: string;
@@ -213,6 +218,14 @@ export class AmapolasApiClient {
     return this.request(
       `/transfers/${encodeURIComponent(idempotencyKey)}`,
       TransferSubmitResponseSchema,
+    );
+  }
+
+  releaseTransfer(idempotencyKey: string): Promise<{ released: boolean }> {
+    return this.request(
+      `/transfers/${encodeURIComponent(idempotencyKey)}/release`,
+      ReleaseTransferResponseSchema,
+      { method: 'POST' },
     );
   }
 

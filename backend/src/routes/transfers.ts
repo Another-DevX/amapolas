@@ -130,6 +130,22 @@ function settleConfirmedAttempt(
   return { attempt: confirmed, deduplicated: Boolean(existingLedger) };
 }
 
+function failAttemptAndReleaseReservation(
+  db: DatabaseSync,
+  attempt: TxAttemptRow,
+  now: string,
+): TxAttemptRow {
+  db.prepare(
+    "UPDATE pending_reservations SET status = 'RELEASED' WHERE tx_idempotency_key = ? AND status = 'ACTIVE'",
+  ).run(attempt.idempotency_key);
+  db.prepare(
+    "UPDATE tx_attempts SET status = 'FAILED', updated_at = ? WHERE idempotency_key = ?",
+  ).run(now, attempt.idempotency_key);
+  return db
+    .prepare('SELECT * FROM tx_attempts WHERE idempotency_key = ?')
+    .get(attempt.idempotency_key) as unknown as TxAttemptRow;
+}
+
 export function registerTransferRoutes(app: FastifyInstance, db: DatabaseSync): void {
   app.post('/transfers/build-xdr', async (request, reply) => {
     const env = getEnvHeader(request);
@@ -270,6 +286,56 @@ export function registerTransferRoutes(app: FastifyInstance, db: DatabaseSync): 
     return reply.status(201).send(formatAttempt(attempt));
   });
 
+  app.post('/transfers/:idempotencyKey/release', async (request, reply) => {
+    const env = getEnvHeader(request);
+    assertPracticePaymentsAllowed(env);
+    const userId = getUserIdHeader(request);
+    const { idempotencyKey } = request.params as { idempotencyKey: string };
+
+    const result = runInTransaction(db, () => {
+      const user = requireUserInEnv(db, userId, env);
+      const attempt = db
+        .prepare(
+          'SELECT * FROM tx_attempts WHERE idempotency_key = ? AND user_id = ? AND env = ?',
+        )
+        .get(idempotencyKey, user.id, env) as TxAttemptRow | undefined;
+
+      if (!attempt) {
+        throw new AppError(404, 'TX_ATTEMPT_NOT_FOUND', 'Intento de envío no encontrado.');
+      }
+
+      if (attempt.status === 'CONFIRMED') {
+        throw new AppError(
+          409,
+          'TX_ALREADY_CONFIRMED',
+          'El envío ya fue confirmado y no se puede liberar.',
+        );
+      }
+
+      if (attempt.status === 'SUBMITTED' || attempt.status === 'TIMEOUT_PENDING') {
+        throw new AppError(
+          409,
+          'TX_ALREADY_SUBMITTED',
+          'El intento ya fue transmitido; consulta su estado antes de reintentar.',
+        );
+      }
+
+      if (attempt.status === 'FAILED') {
+        // Idempotent retry: make sure no active reservation remains.
+        db.prepare(
+          "UPDATE pending_reservations SET status = 'RELEASED' WHERE tx_idempotency_key = ? AND status = 'ACTIVE'",
+        ).run(attempt.idempotency_key);
+        return { idempotencyKey: attempt.idempotency_key, released: true };
+      }
+
+      const now = new Date().toISOString();
+      failAttemptAndReleaseReservation(db, attempt, now);
+      return { idempotencyKey: attempt.idempotency_key, released: true };
+    });
+
+    return reply.send(result);
+  });
+
   app.post('/transfers/submit', async (request, reply) => {
     const env = getEnvHeader(request);
     assertPracticePaymentsAllowed(env);
@@ -353,7 +419,30 @@ export function registerTransferRoutes(app: FastifyInstance, db: DatabaseSync): 
     if (liveMode) {
       const submitted = await submitSignedXdrToHorizon(body.signedXdr);
       finalTxHash = submitted.txHash;
-      await confirmTxOnHorizon(finalTxHash);
+      const confirmation = await confirmTxOnHorizon(finalTxHash);
+      if (!confirmation.confirmed) {
+        // Never mark success from NOT_FOUND; keep the attempt for later lookup, never resend on timeout.
+        const now = new Date().toISOString();
+        db.prepare(
+          "UPDATE tx_attempts SET status = 'TIMEOUT_PENDING', tx_hash = ?, updated_at = ? WHERE idempotency_key = ?",
+        ).run(finalTxHash, now, preCheck.attempt.idempotency_key);
+        const pending = db
+          .prepare('SELECT * FROM tx_attempts WHERE idempotency_key = ?')
+          .get(preCheck.attempt.idempotency_key) as unknown as TxAttemptRow;
+        return reply.status(202).send({
+          ...formatAttempt(pending),
+          message: 'La red aún no confirma el envío. Consulta su estado antes de reintentar.',
+        });
+      }
+      if (!confirmation.successful) {
+        const failed = runInTransaction(db, () =>
+          failAttemptAndReleaseReservation(db, preCheck.attempt, new Date().toISOString()),
+        );
+        return reply.status(409).send({
+          ...formatAttempt(failed),
+          message: 'La red rechazó el envío. No se descontó dinero.',
+        });
+      }
     }
 
     const settled = runInTransaction(db, () => {
@@ -385,18 +474,30 @@ export function registerTransferRoutes(app: FastifyInstance, db: DatabaseSync): 
       throw new AppError(404, 'TX_ATTEMPT_NOT_FOUND', 'Intento de envío no encontrado.');
     }
 
-    if (row.status === 'TIMEOUT_PENDING' && row.signed_xdr && row.tx_hash) {
-      let confirmedHash = row.tx_hash;
+    if (row.status === 'TIMEOUT_PENDING' && row.tx_hash) {
       if (liveMode) {
+        // Strictly query Horizon. Never resend a timed-out transaction.
         const status = await confirmTxOnHorizon(row.tx_hash);
         if (!status.confirmed) {
-          const submitted = await submitSignedXdrToHorizon(row.signed_xdr);
-          confirmedHash = submitted.txHash;
+          return reply.send({
+            ...formatAttempt(row),
+            message: 'La red aún no confirma el envío. Puedes volver a consultar sin repetirlo.',
+          });
+        }
+        if (!status.successful) {
+          const failed = runInTransaction(db, () =>
+            failAttemptAndReleaseReservation(db, row, new Date().toISOString()),
+          );
+          return reply.send({
+            ...formatAttempt(failed),
+            message: 'La red rechazó el envío. No se descontó dinero.',
+          });
         }
       }
+
       const attempt = runInTransaction(db, () => {
         const now = new Date().toISOString();
-        const settled = settleConfirmedAttempt(db, row, confirmedHash, env, now);
+        const settled = settleConfirmedAttempt(db, row, row.tx_hash!, env, now);
         return settled.attempt;
       });
       return reply.send(formatAttempt(attempt));

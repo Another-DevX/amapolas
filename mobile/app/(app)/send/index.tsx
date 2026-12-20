@@ -18,6 +18,7 @@ import {
   useBuildTransfer,
   useContacts,
   useRecoverTransfer,
+  useReleaseTransfer,
   useSubmitTransfer,
 } from '@/hooks/useAmapolasApi';
 import { verifyTransferXdr, XdrVerificationResult } from '@/stellar/xdrVerifier';
@@ -103,6 +104,7 @@ export default function SendScreen() {
   const buildTransfer = useBuildTransfer();
   const submitTransfer = useSubmitTransfer();
   const recoverTransfer = useRecoverTransfer();
+  const releaseTransfer = useReleaseTransfer();
 
   const amountPesos = Number(rawPesos) || 0;
   const amountCents = amountPesos * 100;
@@ -171,12 +173,29 @@ export default function SendScreen() {
     setRawPesos((prev) => (prev.length <= 1 ? '' : prev.slice(0, -1)));
   };
 
-  const invalidateReview = () => {
+  const releaseBuiltAttempt = async (attemptKey: string | undefined) => {
+    if (!attemptKey) return;
+    try {
+      await releaseTransfer.mutateAsync({ idempotencyKey: attemptKey });
+    } catch {
+      // Best-effort release; backend only allows releasing unsigned BUILT attempts.
+    }
+  };
+
+  const invalidateReview = async () => {
+    const attemptToRelease = builtTx?.idempotencyKey;
     setBuiltTx(null);
     setVerification(null);
     setSignError(null);
     setIdempotencyKey(makeIdempotencyKey());
     setStep('amount');
+    await releaseBuiltAttempt(attemptToRelease);
+  };
+
+  const handleCancelReview = async () => {
+    const attemptToRelease = builtTx?.idempotencyKey;
+    await releaseBuiltAttempt(attemptToRelease);
+    router.replace('/(app)');
   };
 
   const handleSelectManual = () => {
@@ -201,28 +220,33 @@ export default function SendScreen() {
     setSignError(null);
     const memoText = memo.trim() || 'Pago Amapolas';
 
-    const res = await buildTransfer.mutateAsync({
-      destination: recipient.address,
-      recipientName: recipient.name,
-      amountCents,
-      memo: memoText,
-      idempotencyKey,
-    });
+    try {
+      const res = await buildTransfer.mutateAsync({
+        destination: recipient.address,
+        recipientName: recipient.name,
+        amountCents,
+        memo: memoText,
+        idempotencyKey,
+      });
 
-    const check = verifyTransferXdr(res.xdr, {
-      destination: recipient.address,
-      network: 'TESTNET',
-      memo: memoText,
-      assetCode: res.assetCode,
-      assetIssuer: res.assetIssuer,
-      amountCents,
-      feeStroops: String(res.feeStroops),
-      sequence: res.sequence,
-    });
+      const check = verifyTransferXdr(res.xdr, {
+        destination: recipient.address,
+        network: 'TESTNET',
+        memo: memoText,
+        assetCode: res.assetCode,
+        assetIssuer: res.assetIssuer,
+        amountCents,
+        feeStroops: String(res.feeStroops),
+        sequence: res.sequence,
+      });
 
-    setBuiltTx(res);
-    setVerification(check);
-    setStep('review');
+      setBuiltTx(res);
+      setVerification(check);
+      setStep('review');
+    } catch {
+      // Error message is rendered from buildTransfer.error on the amount step.
+      setIdempotencyKey(makeIdempotencyKey());
+    }
   };
 
   // Strictly user-only confirmation & Turnkey/device signing
@@ -262,9 +286,13 @@ export default function SendScreen() {
         hapticSuccess();
         setSubmitted(res);
         setStep('receipt');
+      } else if (res.status === 'FAILED') {
+        setSignError(
+          'El envío falló. No se descontó dinero. Vuelve al inicio para revisar los datos.',
+        );
       } else {
         setSignError(
-          `Estado actual: ${res.status}. Puedes volver a consultar sin repetir la operación.`,
+          'La red aún no confirma el envío. Puedes volver a consultar sin repetir la operación.',
         );
       }
     } catch (err) {
@@ -384,7 +412,7 @@ export default function SendScreen() {
       return (
         <ScreenShell
           title="Revisa el envío"
-          onBack={invalidateReview}
+          onBack={() => void invalidateReview()}
           env={env}
         >
           <StateView
@@ -394,7 +422,7 @@ export default function SendScreen() {
               .map((m) => `${m.field}: esperado ${m.expected}`)
               .join(' | ')}`}
             primaryLabel="Corregir"
-            onPrimary={invalidateReview}
+            onPrimary={() => void invalidateReview()}
             env={env}
           />
         </ScreenShell>
@@ -404,7 +432,7 @@ export default function SendScreen() {
     return (
       <ScreenShell
         title="Revisa el envío"
-        onBack={invalidateReview}
+        onBack={() => void invalidateReview()}
         env={env}
       >
         <View style={styles.reviewWrap}>
@@ -455,7 +483,7 @@ export default function SendScreen() {
             <View style={styles.halfCol}>
               <BigButton
                 label="Corregir"
-                onPress={invalidateReview}
+                onPress={() => void invalidateReview()}
                 env={env}
                 variant="ghost"
               />
@@ -463,7 +491,7 @@ export default function SendScreen() {
             <View style={styles.halfCol}>
               <BigButton
                 label="Cancelar"
-                onPress={() => router.replace('/(app)')}
+                onPress={() => void handleCancelReview()}
                 env={env}
                 variant="ghost"
               />

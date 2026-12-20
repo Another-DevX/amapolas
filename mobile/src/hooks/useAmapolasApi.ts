@@ -108,6 +108,20 @@ export function useSubmitTransfer() {
   });
 }
 
+export function useReleaseTransfer() {
+  const { apiClient } = useSession();
+  const queryClient = useQueryClient();
+  return useMutation<{ released: boolean }, Error, { idempotencyKey: string }>({
+    mutationFn: ({ idempotencyKey }) => {
+      if (!apiClient) throw new Error('Sesión no iniciada');
+      return apiClient.releaseTransfer(idempotencyKey);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.accountSummary });
+    },
+  });
+}
+
 export function useRecoverTransfer() {
   const { apiClient } = useSession();
   const queryClient = useQueryClient();

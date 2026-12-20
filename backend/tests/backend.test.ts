@@ -335,6 +335,59 @@ describe('Amapolas Backend Pilot Suite', () => {
     expect(finalSummary.json().availableBalanceCents).toBe(7_400_000);
   });
 
+  it('3b. Releasing an unsigned BUILT attempt frees reserved funds and is idempotent', async () => {
+    const { body: auth } = await createPracticeUser();
+    const userId = auth.user.id as string;
+    const recipient = Keypair.random();
+    const key = 'tx-release-001';
+
+    const buildRes = await bundle.app.inject({
+      method: 'POST',
+      url: '/transfers/build-xdr',
+      headers: { 'x-env': 'practica', 'x-user-id': userId },
+      payload: {
+        idempotencyKey: key,
+        destination: recipient.publicKey(),
+        recipientName: 'María Proveedora',
+        amountCents: 1_500_000,
+        memo: 'RELEASE-TEST',
+      },
+    });
+    expect(buildRes.statusCode).toBe(201);
+
+    const afterBuild = await bundle.app.inject({
+      method: 'GET',
+      url: '/account/summary',
+      headers: { 'x-env': 'practica', 'x-user-id': userId },
+    });
+    expect(afterBuild.json().pendingReservationsCents).toBe(1_500_000);
+    expect(afterBuild.json().availableBalanceCents).toBe(6_900_000);
+
+    const release = await bundle.app.inject({
+      method: 'POST',
+      url: `/transfers/${key}/release`,
+      headers: { 'x-env': 'practica', 'x-user-id': userId },
+    });
+    expect(release.statusCode).toBe(200);
+    expect(release.json().released).toBe(true);
+
+    const restored = await bundle.app.inject({
+      method: 'GET',
+      url: '/account/summary',
+      headers: { 'x-env': 'practica', 'x-user-id': userId },
+    });
+    expect(restored.json().pendingReservationsCents).toBe(0);
+    expect(restored.json().availableBalanceCents).toBe(8_400_000);
+
+    const releaseAgain = await bundle.app.inject({
+      method: 'POST',
+      url: `/transfers/${key}/release`,
+      headers: { 'x-env': 'practica', 'x-user-id': userId },
+    });
+    expect(releaseAgain.statusCode).toBe(200);
+    expect(releaseAgain.json().released).toBe(true);
+  });
+
   it('4. Accounting math: $84.000 confirmed, deposit $6.000 to pocket -> $78.000 available; cannot overspend', async () => {
     const { body: auth } = await createPracticeUser();
     const userId = auth.user.id as string;
