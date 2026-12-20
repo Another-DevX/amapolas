@@ -14,9 +14,7 @@ const execFileAsync = promisify(execFile);
 const MAX_AUDIO_BYTES = 2 * 1024 * 1024; // ~2MB sanity cap for <=15s mobile clip
 const MAX_TTS_CACHE_ENTRIES = 80;
 const QWEN_TTS_URL = process.env.QWEN_TTS_URL || 'http://127.0.0.1:8765';
-const QWEN_TTS_SPEAKER = 'Serena';
-const QWEN_TTS_INSTRUCT =
-  'Warm, calm, friendly Colombian woman speaking clearly and naturally at a comfortable pace.';
+const DEFAULT_EDGE_VOICE = 'es-CO-SalomeNeural';
 
 const WHISPER_HALLUCINATION_PHRASES = [
   'gracias por ver',
@@ -710,7 +708,7 @@ export function clearTtsCache(): void {
 
 export async function synthesizeSpanishTts(
   text: string,
-  voice = 'es-MX-DaliaNeural',
+  voice = DEFAULT_EDGE_VOICE,
 ): Promise<Buffer> {
   const cleanText = cleanTextForSpeech(text) || text.trim();
   const cacheKey = getTtsCacheKey(voice, cleanText);
@@ -722,19 +720,15 @@ export async function synthesizeSpanishTts(
     return cached;
   }
 
-  // Primary: local persistent Qwen3-TTS 1.7B MLX server
+  // Primary: local persistent Qwen3-TTS VoiceDesign bf16 MLX server (Colombian Spanish voice)
   const qwenController = new AbortController();
-  const qwenTimeout = setTimeout(() => qwenController.abort(), 25000);
+  const qwenTimeout = setTimeout(() => qwenController.abort(), 30000);
   try {
     const res = await fetch(`${QWEN_TTS_URL}/tts`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: qwenController.signal,
-      body: JSON.stringify({
-        text: cleanText,
-        speaker: QWEN_TTS_SPEAKER,
-        instruct: QWEN_TTS_INSTRUCT,
-      }),
+      body: JSON.stringify({ text: cleanText }),
     });
 
     if (res.ok) {
@@ -751,10 +745,11 @@ export async function synthesizeSpanishTts(
     clearTimeout(qwenTimeout);
   }
 
-  // Fallback 1: Microsoft Edge Neural TTS
+  // Fallback 1: Microsoft Edge Neural TTS (native Colombian Spanish voice)
+  const edgeVoice = voice || DEFAULT_EDGE_VOICE;
   try {
     const tts = new MsEdgeTTS();
-    await tts.setMetadata(voice || 'es-MX-DaliaNeural', OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    await tts.setMetadata(edgeVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
     const { audioStream } = tts.toStream(cleanText);
 
     const chunks: Buffer[] = [];

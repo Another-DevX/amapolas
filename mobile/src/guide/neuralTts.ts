@@ -52,9 +52,11 @@ export interface SpeakNeuralTtsOptions {
 }
 
 /**
- * Speaks Colombian Spanish text using the backend Qwen3-TTS 1.7B endpoint (`GET /guide/tts`).
+ * Speaks Colombian Spanish text using the backend Qwen3-TTS VoiceDesign bf16 endpoint
+ * (`GET /guide/tts`, with `es-CO-SalomeNeural` fallback on the backend).
  * Downloads the complete audio file locally first via native `File.downloadFileAsync` before
  * playing so ExoPlayer plays smoothly from disk with zero HTTP/ADB streaming stutter.
+ * If the network/server is unavailable, falls back to the device's local Spanish voice.
  */
 export async function speakWithNeuralTts(
   text: string,
@@ -78,6 +80,27 @@ export async function speakWithNeuralTts(
 
   options.onStart?.();
 
+  let fallbackUsed = false;
+  const speakWithSystemVoice = () => {
+    if (gen !== currentGen || fallbackUsed) {
+      return;
+    }
+    fallbackUsed = true;
+    cleanupActiveAudio();
+
+    try {
+      Speech.speak(trimmed, {
+        language: 'es-CO',
+        rate: 0.95,
+        onDone: () => notifyFinished(),
+        onStopped: () => notifyFinished(),
+        onError: () => notifyFinished(),
+      });
+    } catch {
+      notifyFinished();
+    }
+  };
+
   try {
     await AudioModule.setAudioModeAsync({
       allowsRecording: false,
@@ -89,10 +112,10 @@ export async function speakWithNeuralTts(
       return;
     }
 
-    const ttsUrl = `${baseUrl}/guide/tts?text=${encodeURIComponent(trimmed)}&v=${gen}`;
+    const ttsUrl = `${baseUrl}/guide/tts?text=${encodeURIComponent(trimmed)}&voice=es-CO-SalomeNeural&v=${gen}`;
     const destFile = new File(Paths.cache, `amapolas-tts-${Date.now()}-${gen}.wav`);
 
-    let playbackUri = ttsUrl;
+    let playbackUri: string;
     try {
       const downloaded = await File.downloadFileAsync(ttsUrl, destFile, { idempotent: true });
       if (gen !== currentGen) {
@@ -106,8 +129,9 @@ export async function speakWithNeuralTts(
       activeTempFile = downloaded;
       playbackUri = downloaded.uri;
     } catch (downloadErr) {
-      console.warn('[neuralTts] local download fallback to direct uri:', downloadErr);
-      playbackUri = ttsUrl;
+      console.warn('[neuralTts] audio download failed, using system voice:', downloadErr);
+      speakWithSystemVoice();
+      return;
     }
 
     if (gen !== currentGen) {
@@ -131,8 +155,7 @@ export async function speakWithNeuralTts(
       const statusWithError = status as { didJustFinish?: boolean; error?: unknown };
       if (statusWithError.error) {
         console.warn('[neuralTts] playback status error:', statusWithError.error);
-        cleanupActiveAudio();
-        notifyFinished();
+        speakWithSystemVoice();
         return;
       }
 
@@ -145,23 +168,6 @@ export async function speakWithNeuralTts(
     player.play();
   } catch (err) {
     console.warn('[neuralTts]', err);
-    if (gen !== currentGen) return;
-    cleanupActiveAudio();
-
-    try {
-      Speech.speak(trimmed, {
-        language: 'es-CO',
-        rate: 0.95,
-        onDone: () => notifyFinished(),
-        onStopped: () => {
-          if (gen === currentGen) {
-            options.onDone?.();
-          }
-        },
-        onError: () => notifyFinished(),
-      });
-    } catch {
-      notifyFinished();
-    }
+    speakWithSystemVoice();
   }
 }

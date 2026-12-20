@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Persistent local Qwen3-TTS 1.7B MLX HTTP server bound strictly to 127.0.0.1."""
+"""Persistent local Qwen3-TTS 1.7B MLX HTTP server bound strictly to 127.0.0.1.
+
+Uses the full-precision VoiceDesign model by default to synthesize a warm,
+natural Colombian Spanish voice from a text description. Can also serve a
+CustomVoice checkpoint by setting QWEN_TTS_MODEL / QWEN_TTS_SPEAKER.
+"""
 
 from __future__ import annotations
 
 import io
 import json
 import os
-import subprocess
 import sys
 import threading
 import time
@@ -17,27 +21,54 @@ from typing import Any
 import numpy as np
 from mlx_audio.tts.utils import load_model
 
-MODEL_ID = "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit"
-MODEL_SHORT_NAME = "Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit"
+MODEL_ID = os.environ.get(
+    "QWEN_TTS_MODEL",
+    "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16",
+)
+MODEL_SHORT_NAME = MODEL_ID.rsplit("/", 1)[-1]
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("QWEN_TTS_PORT", "8765"))
-DEFAULT_SPEAKER = "Serena"
-DEFAULT_INSTRUCT = (
-    "Warm, calm, friendly Colombian woman speaking clearly and naturally at a comfortable pace."
+DEFAULT_SPEAKER = os.environ.get("QWEN_TTS_SPEAKER", "Serena")
+DEFAULT_INSTRUCT = os.environ.get(
+    "QWEN_TTS_VOICE_PROMPT",
+    (
+        "Voz femenina colombiana, cálida, cercana y serena, de unos treinta años, "
+        "con acento paisa suave y natural. Habla con claridad, sonrisa ligera y "
+        "ritmo pausado, como una emprendedora amable que explica con calma."
+    ),
 )
+MAX_TEXT_CHARS = 1200
 
 _mlx_lock = threading.Lock()
 _model: Any = None
+_model_type = "voice_design"
 _ready = False
+
+
+def normalize_audio(audio: np.ndarray, target_peak: float = 0.92) -> np.ndarray:
+    """Raise/normalize voice level consistently and soften the edges to avoid clicks."""
+    audio = np.asarray(audio, dtype=np.float32).reshape(-1)
+    if audio.size == 0:
+        return audio
+    peak = float(np.max(np.abs(audio)))
+    if peak > 1e-4:
+        audio = audio * (target_peak / peak)
+    audio = np.clip(audio, -1.0, 1.0)
+    fade = min(int(24000 * 0.008), audio.size // 4)
+    if fade > 0:
+        ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
+        audio[:fade] *= ramp
+        audio[-fade:] *= ramp[::-1]
+    return audio
 
 
 def float32_to_wav_bytes(audio: np.ndarray, sample_rate: int) -> bytes:
     """Convert mono float32 audio in [-1, 1] to clean 16-bit PCM WAV with gentle lead/tail silence."""
-    clipped = np.clip(audio.astype(np.float32, copy=False), -1.0, 1.0)
+    normalized = normalize_audio(audio)
     lead_pad = np.zeros(int(sample_rate * 0.10), dtype=np.float32)
     tail_pad = np.zeros(int(sample_rate * 0.15), dtype=np.float32)
-    padded = np.concatenate([lead_pad, clipped, tail_pad])
-    pcm16 = (padded * 32767.0).astype("<i2")
+    padded = np.concatenate([lead_pad, normalized, tail_pad])
+    pcm16 = (np.clip(padded, -1.0, 1.0) * 32767.0).astype("<i2")
 
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wf:
@@ -51,12 +82,19 @@ def float32_to_wav_bytes(audio: np.ndarray, sample_rate: int) -> bytes:
 def synthesize_audio(text: str, speaker: str, instruct: str) -> tuple[bytes, str]:
     """Generate speech with Qwen3-TTS under an MLX GPU lock and return crisp uncompressed WAV."""
     with _mlx_lock:
-        results = _model.generate_custom_voice(
-            text=text,
-            speaker=speaker,
-            language="Spanish",
-            instruct=instruct,
-        )
+        if _model_type == "voice_design":
+            results = _model.generate_voice_design(
+                text=text,
+                instruct=instruct,
+                language="Spanish",
+            )
+        else:
+            results = _model.generate_custom_voice(
+                text=text,
+                speaker=speaker,
+                language="Spanish",
+                instruct=instruct,
+            )
         chunks: list[np.ndarray] = []
         sample_rate = 24000
         for result in results:
@@ -92,6 +130,8 @@ class QwenTtsHandler(BaseHTTPRequestHandler):
                 {
                     "ok": True,
                     "model": MODEL_SHORT_NAME,
+                    "modelId": MODEL_ID,
+                    "modelType": _model_type,
                     "ready": _ready,
                 },
             )
@@ -128,6 +168,9 @@ class QwenTtsHandler(BaseHTTPRequestHandler):
         if not text:
             self._send_json(400, {"ok": False, "error": "Missing text"})
             return
+        if len(text) > MAX_TEXT_CHARS:
+            self._send_json(400, {"ok": False, "error": "Text too long"})
+            return
 
         speaker = str(payload.get("speaker") or DEFAULT_SPEAKER).strip() or DEFAULT_SPEAKER
         instruct = str(payload.get("instruct") or DEFAULT_INSTRUCT).strip() or DEFAULT_INSTRUCT
@@ -159,15 +202,30 @@ class QwenTtsHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    global _model, _ready
+    global _model, _model_type, _ready
 
     print(f"[qwen-tts] loading {MODEL_ID} ...", flush=True)
     t0 = time.perf_counter()
     _model = load_model(MODEL_ID)
+    _model_type = getattr(getattr(_model, "config", None), "tts_model_type", "voice_design") or "voice_design"
+    print(
+        f"[qwen-tts] model ready in {time.perf_counter() - t0:.2f}s (type={_model_type})",
+        flush=True,
+    )
+    if os.environ.get("QWEN_TTS_WARMUP", "true").strip().lower() not in ("0", "false", "no"):
+        warm_t0 = time.perf_counter()
+        try:
+            synthesize_audio("Hola, bienvenida a Amapolas.", DEFAULT_SPEAKER, DEFAULT_INSTRUCT)
+            print(
+                f"[qwen-tts] warmup ready in {time.perf_counter() - warm_t0:.2f}s",
+                flush=True,
+            )
+        except Exception as exc:
+            print(f"[qwen-tts] warmup skipped: {exc}", file=sys.stderr, flush=True)
     _ready = True
-    print(f"[qwen-tts] model ready in {time.perf_counter() - t0:.2f}s", flush=True)
 
     server = ThreadingHTTPServer((HOST, PORT), QwenTtsHandler)
+    server.daemon_threads = True
     print(f"[qwen-tts] listening on http://{HOST}:{PORT}", flush=True)
     try:
         server.serve_forever()
