@@ -189,9 +189,12 @@ export const ContactSchema = z.object({
   id: z.string().optional(),
   name: z.string(),
   code: z.string().optional(),
+  shortCode: z.string().optional(),
   destination: z.string().optional(),
   stellarPublicKey: z.string().optional(),
+  publicKey: z.string().optional(),
   address: z.string().optional(),
+  explorerUrl: z.string().optional(),
 });
 export type Contact = z.infer<typeof ContactSchema>;
 

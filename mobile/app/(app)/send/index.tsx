@@ -78,8 +78,9 @@ export default function SendScreen() {
       .map((c, idx) => ({
         id: c.id || `remote-${idx}`,
         name: c.name,
-        shortCode: c.code || c.name.slice(0, 2).toUpperCase(),
-        address: c.destination || c.stellarPublicKey || c.address || '',
+        shortCode: c.shortCode || c.code || c.name.slice(0, 2).toUpperCase(),
+        address:
+          c.publicKey || c.destination || c.stellarPublicKey || c.address || '',
       }))
       .filter((c) => c.address.startsWith('G'));
   }, [contactsQuery.data]);
