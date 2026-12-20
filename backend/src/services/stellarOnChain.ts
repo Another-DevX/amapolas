@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import {
   Asset,
   BASE_FEE,
+  FeeBumpTransaction,
   Horizon,
   Keypair,
   Memo,
@@ -22,7 +23,8 @@ export const HORIZON_TESTNET_URL = 'https://horizon-testnet.stellar.org';
 const FRIENDBOT_URL = 'https://friendbot.stellar.org';
 
 export function isTestMode(): boolean {
-  return process.env.VITEST === 'true' || process.env.STELLAR_OFFLINE_MOCK === 'true';
+  // Only unit tests run offline; the running server always talks to Horizon Testnet.
+  return process.env.VITEST === 'true';
 }
 
 export function getHorizonServer(): Horizon.Server {
@@ -54,6 +56,7 @@ const SYSTEM_ROLES: Array<{
   initialAmapAmount?: string;
 }> = [
   { role: 'amap_issuer', displayName: 'Amapolas AMAP Issuer', shortCode: null, needsTrustline: false },
+  { role: 'fee_sponsor', displayName: 'Amapolas Fee Sponsor', shortCode: null, needsTrustline: false },
   {
     role: 'operator_buyer',
     displayName: 'Cliente de prueba',
@@ -105,8 +108,11 @@ export async function ensureFriendbotFunded(publicKey: string): Promise<Horizon.
   const res = await fetch(`${FRIENDBOT_URL}?addr=${encodeURIComponent(publicKey)}`);
   if (!res.ok) {
     const body = await res.text().catch(() => '');
-    // Friendbot returns 400 "createAccountAlreadyExist" if already funded concurrently
-    if (!body.includes('createAccountAlreadyExist')) {
+    // Friendbot returns 400 if the account already exists or was funded concurrently.
+    if (
+      !body.includes('createAccountAlreadyExist') &&
+      !body.includes('already funded to starting balance')
+    ) {
       throw new AppError(
         502,
         'FRIENDBOT_FAILED',
@@ -329,27 +335,137 @@ export async function getAccountOnChainState(
   }
 }
 
-export async function submitSignedXdrToHorizon(
-  signedXdr: string,
-): Promise<{ txHash: string; explorerUrl: string }> {
-  const server = getHorizonServer();
-  const parsed = TransactionBuilder.fromXDR(signedXdr, STELLAR_NETWORK_PASSPHRASE);
-  if (!(parsed instanceof Transaction)) {
-    throw new AppError(400, 'UNSUPPORTED_TX_TYPE', 'Solo se admiten transacciones Stellar estándar.');
+export interface SponsoredFeeBump {
+  feeBump: FeeBumpTransaction;
+  innerTxHash: string;
+  txHash: string;
+  feeBumpXdr: string;
+  sponsorPublicKey: string;
+}
+
+/**
+ * Returns (creating if needed) the backend-owned Testnet fee sponsor account.
+ * This keypair only pays transaction fees via fee-bump envelopes; it never signs
+ * as the user and cannot move user funds.
+ */
+export function getOrCreateFeeSponsorAccount(db: DatabaseSync): SystemAccountRow {
+  return getOrCreateSystemAccount(
+    db,
+    'fee_sponsor',
+    'Amapolas Fee Sponsor',
+    null,
+  );
+}
+
+/**
+ * Wraps a user-signed inner Stellar transaction in a FeeBumpTransaction whose
+ * fee source is the backend sponsor. The user's signatures and intent remain intact.
+ */
+export function buildSponsoredFeeBump(
+  db: DatabaseSync,
+  signedInnerXdr: string,
+): SponsoredFeeBump {
+  let innerTx: ReturnType<typeof TransactionBuilder.fromXDR>;
+  try {
+    innerTx = TransactionBuilder.fromXDR(signedInnerXdr, STELLAR_NETWORK_PASSPHRASE);
+  } catch {
+    throw new AppError(400, 'INVALID_SIGNED_XDR', 'El XDR firmado no es válido para Stellar Testnet.');
   }
 
+  if (!(innerTx instanceof Transaction)) {
+    throw new AppError(400, 'UNSUPPORTED_TX_TYPE', 'Solo se admiten transacciones Stellar estándar.');
+  }
+  if (innerTx.signatures.length < 1) {
+    throw new AppError(400, 'MISSING_USER_SIGNATURE', 'La transacción interna debe estar firmada por la usuaria.');
+  }
+
+  const sponsor = getOrCreateFeeSponsorAccount(db);
+  const sponsorKeypair = Keypair.fromSecret(sponsor.secret_key);
+  const innerTxHash = innerTx.hash().toString('hex');
+
+  const feeBump = TransactionBuilder.buildFeeBumpTransaction(
+    sponsorKeypair.publicKey(),
+    BASE_FEE,
+    innerTx,
+    STELLAR_NETWORK_PASSPHRASE,
+  );
+  feeBump.sign(sponsorKeypair);
+
+  return {
+    feeBump,
+    innerTxHash,
+    txHash: feeBump.hash().toString('hex'),
+    feeBumpXdr: feeBump.toXDR(),
+    sponsorPublicKey: sponsorKeypair.publicKey(),
+  };
+}
+
+export async function submitFeeBumpTransaction(
+  feeBump: FeeBumpTransaction,
+): Promise<{ txHash: string; explorerUrl: string }> {
+  const server = getHorizonServer();
   try {
-    const result = await server.submitTransaction(parsed);
+    const result = await server.submitTransaction(feeBump);
     return {
       txHash: result.hash,
       explorerUrl: explorerTxUrl(result.hash),
     };
   } catch (err) {
     const msg =
-      err instanceof Error ? err.message : 'Error al enviar transacción a Stellar Testnet.';
-    console.error('[horizon] submitTransaction failed:', err);
+      err instanceof Error ? err.message : 'Error al enviar transacción patrocinada a Stellar Testnet.';
+    console.error('[horizon] submitSponsoredTransaction failed:', err);
     throw new AppError(502, 'HORIZON_SUBMIT_FAILED', msg);
   }
+}
+
+export async function submitSponsoredXdr(
+  db: DatabaseSync,
+  signedInnerXdr: string,
+): Promise<{
+  txHash: string;
+  innerTxHash: string;
+  explorerUrl: string;
+  sponsorPublicKey: string;
+}> {
+  const sponsored = buildSponsoredFeeBump(db, signedInnerXdr);
+  const res = await submitFeeBumpTransaction(sponsored.feeBump);
+  return {
+    txHash: res.txHash,
+    innerTxHash: sponsored.innerTxHash,
+    explorerUrl: res.explorerUrl,
+    sponsorPublicKey: sponsored.sponsorPublicKey,
+  };
+}
+
+export async function getFeeSponsorStatus(db: DatabaseSync): Promise<{
+  network: string;
+  sponsorPublicKey: string;
+  explorerUrl: string;
+  xlmBalance: string;
+  ready: boolean;
+}> {
+  const sponsor = getOrCreateFeeSponsorAccount(db);
+  let xlmBalance = '0.00';
+  let ready = false;
+  try {
+    const account = await getHorizonServer().loadAccount(sponsor.public_key);
+    for (const bal of account.balances) {
+      if (bal.asset_type === 'native') {
+        xlmBalance = bal.balance;
+        ready = Number(bal.balance) > 0;
+        break;
+      }
+    }
+  } catch {
+    ready = false;
+  }
+  return {
+    network: 'TESTNET',
+    sponsorPublicKey: sponsor.public_key,
+    explorerUrl: explorerAccountUrl(sponsor.public_key),
+    xlmBalance,
+    ready,
+  };
 }
 
 export async function confirmTxOnHorizon(

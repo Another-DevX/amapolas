@@ -11,13 +11,14 @@ import {
   verifySignedXdrForAttempt,
 } from '../services/stellar.js';
 import {
+  buildSponsoredFeeBump,
   confirmTxOnHorizon,
   ensureTestnetBootstrap,
   explorerTxUrl,
   getAccountOnChainState,
   getAmapIssuerPublicKey,
   isTestMode,
-  submitSignedXdrToHorizon,
+  submitFeeBumpTransaction,
 } from '../services/stellarOnChain.js';
 import { AppError, type TxAttemptRow } from '../types.js';
 import {
@@ -366,7 +367,24 @@ export function registerTransferRoutes(app: FastifyInstance, db: DatabaseSync): 
 
       // Already confirmed: idempotent return, never double-deduct!
       if (attempt.status === 'CONFIRMED') {
-        return { attempt, alreadyConfirmed: true, txHash: attempt.tx_hash ?? '' };
+        return {
+          attempt,
+          alreadyConfirmed: true,
+          alreadySubmitted: false,
+          txHash: attempt.tx_hash ?? '',
+          sponsored: null,
+        };
+      }
+
+      // Never resend an already transmitted attempt; consult its state instead.
+      if (attempt.status === 'SUBMITTED' || attempt.status === 'TIMEOUT_PENDING') {
+        return {
+          attempt,
+          alreadyConfirmed: false,
+          alreadySubmitted: true,
+          txHash: attempt.tx_hash ?? '',
+          sponsored: null,
+        };
       }
 
       const verified = verifySignedXdrForAttempt(body.signedXdr, {
@@ -381,14 +399,19 @@ export function registerTransferRoutes(app: FastifyInstance, db: DatabaseSync): 
 
       const now = new Date().toISOString();
 
+      // In live Testnet mode wrap the user's signed inner tx in a sponsored fee bump.
+      const sponsored = liveMode ? buildSponsoredFeeBump(db, body.signedXdr) : null;
+      const persistedTxHash = sponsored ? sponsored.txHash : verified.txHash;
+      const persistedXdr = sponsored ? sponsored.feeBumpXdr : body.signedXdr;
+
       // Persist signedXdr & txHash BEFORE transmitting
       db.prepare(
         `UPDATE tx_attempts
          SET signed_xdr = ?, tx_hash = ?, status = ?, updated_at = ?
          WHERE idempotency_key = ?`,
       ).run(
-        body.signedXdr,
-        verified.txHash,
+        persistedXdr,
+        persistedTxHash,
         body.simulateTimeout ? 'TIMEOUT_PENDING' : 'SUBMITTED',
         now,
         attempt.idempotency_key,
@@ -398,13 +421,26 @@ export function registerTransferRoutes(app: FastifyInstance, db: DatabaseSync): 
         .prepare('SELECT * FROM tx_attempts WHERE idempotency_key = ?')
         .get(attempt.idempotency_key) as unknown as TxAttemptRow;
 
-      return { attempt: updated, alreadyConfirmed: false, txHash: verified.txHash };
+      return {
+        attempt: updated,
+        alreadyConfirmed: false,
+        alreadySubmitted: false,
+        txHash: persistedTxHash,
+        sponsored,
+      };
     });
 
     if (preCheck.alreadyConfirmed) {
       return reply.send({
         ...formatAttempt(preCheck.attempt),
         deduplicated: true,
+      });
+    }
+
+    if (preCheck.alreadySubmitted) {
+      return reply.status(202).send({
+        ...formatAttempt(preCheck.attempt),
+        message: 'El intento ya fue transmitido; consulta su estado antes de reintentar.',
       });
     }
 
@@ -417,7 +453,11 @@ export function registerTransferRoutes(app: FastifyInstance, db: DatabaseSync): 
 
     let finalTxHash = preCheck.txHash;
     if (liveMode) {
-      const submitted = await submitSignedXdrToHorizon(body.signedXdr);
+      if (!preCheck.sponsored) {
+        throw new AppError(500, 'SPONSOR_BUILD_FAILED', 'No se pudo preparar el patrocinio de la transacción.');
+      }
+      // Fee-bump sponsorship: the backend sponsor pays the network fee, not the user.
+      const submitted = await submitFeeBumpTransaction(preCheck.sponsored.feeBump);
       finalTxHash = submitted.txHash;
       const confirmation = await confirmTxOnHorizon(finalTxHash);
       if (!confirmation.confirmed) {
@@ -453,6 +493,7 @@ export function registerTransferRoutes(app: FastifyInstance, db: DatabaseSync): 
     return reply.send({
       ...formatAttempt(settled.attempt),
       deduplicated: settled.deduplicated,
+      ...(liveMode ? { feeSponsored: true } : {}),
     });
   });
 

@@ -24,10 +24,11 @@ import {
   explorerTxUrl,
   getAccountOnChainState,
   getAmapIssuerPublicKey,
+  getFeeSponsorStatus,
   getTestnetContacts,
   isTestMode,
   issueAmapFromIssuer,
-  submitSignedXdrToHorizon,
+  submitSponsoredXdr,
 } from '../services/stellarOnChain.js';
 import { AppError, type UserRow } from '../types.js';
 import { getEnvHeader, getUserIdHeader } from './helpers.js';
@@ -292,10 +293,15 @@ export function registerAuthRoutes(
     let trustlineTxHash = verified.txHash;
     let fundingTxHash = crypto.randomBytes(32).toString('hex');
     let explorerUrl = explorerTxUrl(fundingTxHash);
+    let sponsorPublicKey: string | undefined;
+    let trustlineExplorerUrl: string | undefined;
 
     if (liveMode) {
-      const trustRes = await submitSignedXdrToHorizon(parsed.data.signedTrustlineXdr);
+      // Fee-bump sponsorship: the backend sponsor pays the network fee, not the user.
+      const trustRes = await submitSponsoredXdr(db, parsed.data.signedTrustlineXdr);
       trustlineTxHash = trustRes.txHash;
+      sponsorPublicKey = trustRes.sponsorPublicKey;
+      trustlineExplorerUrl = trustRes.explorerUrl;
 
       const fundRes = await issueAmapFromIssuer(
         db,
@@ -344,7 +350,17 @@ export function registerAuthRoutes(
       trustlineTxHash,
       fundingTxHash,
       explorerUrl,
+      ...(trustlineExplorerUrl ? { trustlineExplorerUrl } : {}),
+      ...(sponsorPublicKey ? { sponsorPublicKey, gasSponsored: true } : {}),
     });
+  });
+
+  app.get('/sponsor', async (_request, reply) => {
+    if (!isTestMode()) {
+      await ensureTestnetBootstrap(db);
+    }
+    const sponsor = await getFeeSponsorStatus(db);
+    return reply.send(sponsor);
   });
 
   app.get('/account/summary', async (request, reply) => {
