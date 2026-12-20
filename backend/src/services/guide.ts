@@ -523,6 +523,126 @@ export async function askGuide(params: {
   }
 }
 
+interface ExternalLlmProvider {
+  name: 'gemini' | 'groq' | 'openai';
+  endpoint: string;
+  apiKey: string;
+  model: string;
+}
+
+/**
+ * Ordered list of optional external reasoning providers.
+ * Priority: Gemini -> Groq -> OpenAI. Empty when none are configured.
+ */
+export function getConfiguredExternalLlmProviders(): ExternalLlmProvider[] {
+  if (process.env.VITEST === 'true') {
+    return [];
+  }
+
+  const providers: ExternalLlmProvider[] = [];
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  const groqKey = process.env.GROQ_API_KEY?.trim();
+  const openaiKey = process.env.OPENAI_API_KEY?.trim();
+
+  if (geminiKey) {
+    const model = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+    providers.push({
+      name: 'gemini',
+      endpoint: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+      apiKey: geminiKey,
+      model,
+    });
+  }
+  if (groqKey) {
+    providers.push({
+      name: 'groq',
+      endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+      apiKey: groqKey,
+      model: process.env.GROQ_MODEL?.trim() || 'llama-3.3-70b-versatile',
+    });
+  }
+  if (openaiKey) {
+    providers.push({
+      name: 'openai',
+      endpoint: 'https://api.openai.com/v1/chat/completions',
+      apiKey: openaiKey,
+      model: process.env.OPENAI_MODEL?.trim() || 'gpt-4o-mini',
+    });
+  }
+
+  return providers;
+}
+
+async function requestExternalProvider(
+  provider: ExternalLlmProvider,
+  params: {
+    systemPrompt: string;
+    history: Array<{ role: 'user' | 'assistant'; content: string }>;
+    text: string;
+  },
+  signal: AbortSignal,
+): Promise<string | null> {
+  if (provider.name === 'gemini') {
+    const contents = [
+      ...params.history.map((turn) => ({
+        role: turn.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: turn.content }],
+      })),
+      { role: 'user', parts: [{ text: params.text }] },
+    ];
+    const res = await fetch(provider.endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal,
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: params.systemPrompt }] },
+        contents,
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0.4,
+          maxOutputTokens: 320,
+        },
+      }),
+    });
+    if (!res.ok) {
+      console.error(`[external-llm:${provider.name}] HTTP`, res.status);
+      return null;
+    }
+    const json = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    return json.candidates?.[0]?.content?.parts?.[0]?.text ?? null;
+  }
+
+  const res = await fetch(provider.endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${provider.apiKey}`,
+    },
+    signal,
+    body: JSON.stringify({
+      model: provider.model,
+      response_format: { type: 'json_object' },
+      temperature: 0.4,
+      max_tokens: 320,
+      messages: [
+        { role: 'system', content: params.systemPrompt },
+        ...params.history,
+        { role: 'user', content: params.text },
+      ],
+    }),
+  });
+  if (!res.ok) {
+    console.error(`[external-llm:${provider.name}] HTTP`, res.status);
+    return null;
+  }
+  const json = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  return json.choices?.[0]?.message?.content ?? null;
+}
+
 async function callFastExternalLlm(params: {
   systemPrompt: string;
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
@@ -530,15 +650,8 @@ async function callFastExternalLlm(params: {
   env: AppEnv;
   transcript?: string;
 }): Promise<SafeGuideResponse | null> {
-  if (process.env.VITEST === 'true') {
-    return null;
-  }
-
-  const geminiKey = process.env.GEMINI_API_KEY?.trim();
-  const groqKey = process.env.GROQ_API_KEY?.trim();
-  const openaiKey = process.env.OPENAI_API_KEY?.trim();
-
-  if (!geminiKey && !groqKey && !openaiKey) {
+  const providers = getConfiguredExternalLlmProviders();
+  if (providers.length === 0) {
     return null;
   }
 
@@ -546,93 +659,28 @@ async function callFastExternalLlm(params: {
   const timeout = setTimeout(() => controller.abort(), 12000);
 
   try {
-    let rawContent: string | undefined;
+    for (const provider of providers) {
+      try {
+        const rawContent = await requestExternalProvider(provider, params, controller.signal);
+        if (!rawContent) {
+          continue;
+        }
 
-    if (geminiKey) {
-      const model = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
-      const contents = [
-        ...params.history.map((turn) => ({
-          role: turn.role === 'assistant' ? 'model' : 'user',
-          parts: [{ text: turn.content }],
-        })),
-        { role: 'user', parts: [{ text: params.text }] },
-      ];
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: params.systemPrompt }] },
-          contents,
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.4,
-            maxOutputTokens: 320,
-          },
-        }),
-      });
-      if (res.ok) {
-        const json = (await res.json()) as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-        };
-        rawContent = json.candidates?.[0]?.content?.parts?.[0]?.text;
-      } else {
-        console.error('[external-llm:gemini] HTTP', res.status);
-      }
-    } else if (groqKey || openaiKey) {
-      const isGroq = Boolean(groqKey);
-      const apiKey = groqKey || openaiKey!;
-      const endpoint = isGroq
-        ? 'https://api.groq.com/openai/v1/chat/completions'
-        : 'https://api.openai.com/openai/v1/chat/completions';
-      const model = isGroq
-        ? process.env.GROQ_MODEL?.trim() || 'llama-3.3-70b-versatile'
-        : process.env.OPENAI_MODEL?.trim() || 'gpt-4o-mini';
+        const parsedJson = JSON.parse(rawContent) as unknown;
+        const validated = GuideModelResponseSchema.safeParse(parsedJson);
+        if (!validated.success) {
+          console.error(
+            `[external-llm:${provider.name}] schema validation failed:`,
+            validated.error.issues,
+          );
+          continue;
+        }
 
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        signal: controller.signal,
-        body: JSON.stringify({
-          model,
-          response_format: { type: 'json_object' },
-          temperature: 0.4,
-          max_tokens: 320,
-          messages: [
-            { role: 'system', content: params.systemPrompt },
-            ...params.history,
-            { role: 'user', content: params.text },
-          ],
-        }),
-      });
-      if (res.ok) {
-        const json = (await res.json()) as {
-          choices?: Array<{ message?: { content?: string } }>;
-        };
-        rawContent = json.choices?.[0]?.message?.content;
-      } else {
-        console.error(`[external-llm:${isGroq ? 'groq' : 'openai'}] HTTP`, res.status);
+        return sanitizeGuideResponse(validated.data, params.env, 'ollama', params.transcript);
+      } catch (err) {
+        console.error(`[external-llm:${provider.name}]`, err);
       }
     }
-
-    if (!rawContent) {
-      return null;
-    }
-
-    const parsedJson = JSON.parse(rawContent) as unknown;
-    const validated = GuideModelResponseSchema.safeParse(parsedJson);
-    if (!validated.success) {
-      console.error('[external-llm] schema validation failed:', validated.error.issues);
-      return null;
-    }
-
-    return sanitizeGuideResponse(validated.data, params.env, 'ollama', params.transcript);
-  } catch (err) {
-    console.error('[external-llm]', err);
     return null;
   } finally {
     clearTimeout(timeout);

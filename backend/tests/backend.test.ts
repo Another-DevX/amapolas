@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Keypair, Networks, TransactionBuilder } from '@stellar/stellar-sdk';
 import { buildServer, type ServerBundle } from '../src/server.js';
 import { sanitizeGuideResponse } from '../src/services/guide.js';
+import { getConfiguredExternalLlmProviders } from '../src/services/guide.js';
 
 describe('Amapolas Backend Pilot Suite', () => {
   let bundle: ServerBundle;
@@ -39,6 +40,38 @@ describe('Amapolas Backend Pilot Suite', () => {
     });
     return { res, keypair, body: res.json() };
   }
+
+  it('0. External LLM provider priority and OpenAI-compatible endpoint URLs are correct', () => {
+    const prev = {
+      vitest: process.env.VITEST,
+      gemini: process.env.GEMINI_API_KEY,
+      groq: process.env.GROQ_API_KEY,
+      openai: process.env.OPENAI_API_KEY,
+    };
+    try {
+      delete process.env.VITEST;
+      process.env.GEMINI_API_KEY = 'gem-key';
+      process.env.GROQ_API_KEY = 'groq-key';
+      process.env.OPENAI_API_KEY = 'oa-key';
+      const providers = getConfiguredExternalLlmProviders();
+      expect(providers.map((p) => p.name)).toEqual(['gemini', 'groq', 'openai']);
+      expect(providers[0]?.endpoint).toContain('/v1beta/models/gemini-2.5-flash:generateContent');
+      expect(providers[1]?.endpoint).toBe('https://api.groq.com/openai/v1/chat/completions');
+      expect(providers[2]?.endpoint).toBe('https://api.openai.com/v1/chat/completions');
+      expect(providers[2]?.endpoint).not.toContain('/openai/v1');
+    } finally {
+      if (prev.vitest === undefined) delete process.env.VITEST;
+      else process.env.VITEST = prev.vitest;
+      for (const [key, value] of [
+        ['GEMINI_API_KEY', prev.gemini],
+        ['GROQ_API_KEY', prev.groq],
+        ['OPENAI_API_KEY', prev.openai],
+      ] as const) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
 
   it('1. Auth session creation, re-login same G..., account mismatch (409), env discrepancy (409), real mode block (403)', async () => {
     const { res, keypair, body } = await createPracticeUser();
