@@ -65,7 +65,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.sans,
     fontSize: 18,
     lineHeight: 25,
-    flexShrink: 1,
+    flex: 1,
   },
   value: {
     fontFamily: FONTS.sansSemiBold,
@@ -73,6 +73,7 @@ const styles = StyleSheet.create({
     lineHeight: 25,
     fontVariant: ['tabular-nums'],
     textAlign: 'right',
-    flexShrink: 0,
+    flexShrink: 1,
+    maxWidth: '62%',
   },
 });

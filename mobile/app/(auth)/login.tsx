@@ -168,7 +168,7 @@ export default function LoginScreen() {
             onPress={handleGoogleSignIn}
             env={env}
             variant="secondary"
-            accessibilityHint="Abre el acceso con tu cuenta de Google en modo práctica"
+            accessibilityHint="Abre el acceso con tu cuenta de Google"
             testID="google-login-button"
           />
         </View>

@@ -7,6 +7,7 @@ import { AmountKeypad } from '@/components/AmountKeypad';
 import { AmountText } from '@/components/AmountText';
 import { BigButton } from '@/components/BigButton';
 import { PoppyPlantSvg } from '@/components/BotanicalArt';
+import { LucideIcon } from '@/components/LucideIcon';
 import { ScreenShell } from '@/components/ScreenShell';
 import { StateView } from '@/components/StateView';
 import { SummaryCard } from '@/components/SummaryCard';
@@ -374,33 +375,34 @@ export default function PocketsScreen() {
   return (
     <ScreenShell
       title="Apartados"
-      onBack={() => router.back()}
+      onBack={() => (router.canGoBack() ? router.back() : router.replace('/(app)'))}
       rightAction={<CheckpointHelpButton checkpoint="pockets" />}
       env={env}
     >
       <GuideTarget targetId="pocket_list">
         <View style={styles.cardsWrap}>
           {pocketList.length === 0 ? (
-            <Pressable
-              onPress={() => handleCreateNamedPocket('Materiales')}
-              accessibilityRole="button"
-              accessibilityLabel="Materiales, $0"
-              style={({ pressed }) => [
-                styles.potCard,
-                { backgroundColor: palette.light, opacity: pressed ? 0.85 : 1 },
-              ]}
+            <View
+              style={[styles.emptyCard, { backgroundColor: palette.light }]}
+              accessible
+              accessibilityLabel="Sin apartados todavía. Separa plata para materiales o metas sin sacarla de tu cuenta."
             >
-              <View style={styles.plantBackdrop} pointerEvents="none">
-                <PoppyPlantSvg env={env} size={140} />
+              <View style={[styles.emptyIcon, { backgroundColor: palette.soft }]}>
+                <LucideIcon name="Layers" size={36} color={palette.ink} />
               </View>
               <Text
-                style={[styles.potTitle, { color: palette.ink }]}
+                style={[styles.emptyTitle, { color: palette.ink }]}
                 maxFontSizeMultiplier={2}
               >
-                Materiales
+                Sin apartados todavía
               </Text>
-              <AmountText amountCents={0} env={env} size={48} />
-            </Pressable>
+              <Text
+                style={[styles.emptyBody, { color: palette.ink }]}
+                maxFontSizeMultiplier={2}
+              >
+                Separa plata para materiales o metas sin sacarla de tu cuenta.
+              </Text>
+            </View>
           ) : (
             pocketList.map((p) => (
               <Pressable
@@ -466,8 +468,35 @@ const styles = StyleSheet.create({
   },
   plantBackdrop: {
     position: 'absolute',
-    right: -12,
-    top: 8,
+    right: -4,
+    top: -4,
+  },
+  emptyCard: {
+    borderRadius: 21,
+    minHeight: 190,
+    padding: 22,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 12,
+  },
+  emptyIcon: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyTitle: {
+    fontFamily: FONTS.serifBold,
+    fontSize: 23,
+    textAlign: 'center',
+  },
+  emptyBody: {
+    fontFamily: FONTS.sans,
+    fontSize: 18,
+    lineHeight: 26,
+    textAlign: 'center',
+    opacity: 0.86,
   },
   potTitle: {
     fontFamily: FONTS.serifBold,

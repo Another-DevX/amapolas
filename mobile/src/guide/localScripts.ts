@@ -141,7 +141,7 @@ export const LOCAL_QUICK_OPTIONS: Record<GuideScreenId, readonly LocalQuickOptio
       id: 'cash_rate',
       label: 'Cómo funciona el cambio',
       responseText:
-        'Indica cuántos pesos equivale cada USDC en esta cotización.',
+        'En esta simulación cada AMAP equivale a un peso. Revisa siempre el total antes de continuar.',
       targetId: 'cash_amount_input',
     },
   ],

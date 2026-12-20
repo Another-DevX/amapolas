@@ -74,10 +74,22 @@ function formatSigned(event: LedgerEvent): string {
   return `${prefix}${formatPesos(Math.abs(event.amountCents))}`;
 }
 
+const SHORT_MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
 function formatTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
+}
+
+function formatDay(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getDate()} ${SHORT_MONTHS[d.getMonth()]}`;
+}
+
+function formatDayTime(iso: string): string {
+  return [formatDay(iso), formatTime(iso)].filter(Boolean).join(' · ');
 }
 
 function isToday(iso: string): boolean {
@@ -158,7 +170,9 @@ export default function HistoryScreen() {
     }
     rows.push(['Concepto', selected.title || labelForType(selected.type)]);
     rows.push(['Estado', isOutgoing(selected.type) ? 'Enviado' : 'Recibido']);
-    const timeStr = formatTime(selected.createdAt);
+    const timeStr = isToday(selected.createdAt)
+      ? formatTime(selected.createdAt)
+      : formatDayTime(selected.createdAt);
     if (timeStr) rows.push(['Hora', timeStr]);
     if (selected.reference) rows.push(['Referencia', selected.reference]);
 
@@ -214,7 +228,7 @@ export default function HistoryScreen() {
   return (
     <ScreenShell
       title="Movimientos"
-      onBack={() => router.back()}
+      onBack={() => (router.canGoBack() ? router.back() : router.replace('/(app)'))}
       rightAction={<CheckpointHelpButton checkpoint="history" />}
       env={env}
     >
@@ -297,7 +311,7 @@ export default function HistoryScreen() {
                     <ListRow
                       key={item.id}
                       title={item.title || labelForType(item.type)}
-                      subtitle={[item.counterparty, formatTime(item.createdAt)]
+                      subtitle={[item.counterparty, formatDayTime(item.createdAt)]
                         .filter(Boolean)
                         .join(' · ')}
                       value={formatSigned(item)}

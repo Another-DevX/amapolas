@@ -81,11 +81,15 @@ export default function ChargeScreen() {
 
   const handleCreateCharge = async () => {
     if (amountPesos < 100) return;
-    const created = await createCharge.mutateAsync({
-      amountCents,
-      note: note.trim() || undefined,
-    });
-    setActiveCharge(created);
+    try {
+      const created = await createCharge.mutateAsync({
+        amountCents,
+        note: note.trim() || undefined,
+      });
+      setActiveCharge(created);
+    } catch {
+      // Error message is rendered from createCharge.error below the input.
+    }
   };
 
   const handleShareLink = async (charge: Charge) => {
@@ -235,7 +239,7 @@ export default function ChargeScreen() {
   return (
     <ScreenShell
       title="Cobrar"
-      onBack={() => router.back()}
+      onBack={() => (router.canGoBack() ? router.back() : router.replace('/(app)'))}
       rightAction={<CheckpointHelpButton checkpoint="charge" />}
       env={env}
     >

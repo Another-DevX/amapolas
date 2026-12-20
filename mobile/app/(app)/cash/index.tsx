@@ -31,6 +31,7 @@ export default function CashMockRampScreen() {
   const [direction, setDirection] = useState<'CASH_IN' | 'CASH_OUT'>('CASH_IN');
   const [rawPesos, setRawPesos] = useState('40000');
   const [order, setOrder] = useState<MockRampOrder | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const createOrder = useCreateMockRampOrder();
   const advanceOrder = useAdvanceMockRampOrder();
@@ -69,27 +70,48 @@ export default function CashMockRampScreen() {
 
   const handleCreateQuote = async () => {
     if (amountPesos < 1000) return;
-    const created = await createOrder.mutateAsync({
-      direction,
-      amountCents,
-    });
-    setOrder(created);
-    setStep('quote');
+    setActionError(null);
+    try {
+      const created = await createOrder.mutateAsync({
+        direction,
+        amountCents,
+      });
+      setOrder(created);
+      setStep('quote');
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'No pudimos crear la cotización simulada.',
+      );
+    }
   };
 
   const handleProviderContinue = async () => {
     if (!order) return;
-    const updated = await advanceOrder.mutateAsync({ order });
-    setOrder(updated);
-    setStep('pending');
+    setActionError(null);
+    try {
+      const updated = await advanceOrder.mutateAsync({ order });
+      setOrder(updated);
+      setStep('pending');
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'No pudimos avanzar la simulación.',
+      );
+    }
   };
 
   const handleCheckStatus = async () => {
     if (!order) return;
-    const updated = await advanceOrder.mutateAsync({ order });
-    setOrder(updated);
-    if (updated.status === 'COMPLETED') {
-      setStep('done');
+    setActionError(null);
+    try {
+      const updated = await advanceOrder.mutateAsync({ order });
+      setOrder(updated);
+      if (updated.status === 'COMPLETED') {
+        setStep('done');
+      }
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'No pudimos consultar el estado simulado.',
+      );
     }
   };
 
@@ -125,7 +147,7 @@ export default function CashMockRampScreen() {
         <StateView
           icon="Banknote"
           title={isCashIn ? 'Entrega el efectivo' : 'Recoge el efectivo'}
-          message={`${order.pickupCode ? `Código simulado: ${order.pickupCode}|` : ''}Sigue las instrucciones del punto autorizado.`}
+          message={`${order.pickupCode ? `Código simulado: ${order.pickupCode}|` : ''}${actionError ?? 'Sigue las instrucciones del punto autorizado.'}`}
           primaryLabel="Consultar estado"
           onPrimary={handleCheckStatus}
           env={env}
@@ -191,6 +213,12 @@ export default function CashMockRampScreen() {
             ]}
           />
 
+          {actionError ? (
+            <Text style={[styles.errorText, { color: palette.accent }]}>
+              {actionError}
+            </Text>
+          ) : null}
+
           <BigButton
             label="Continuar"
             onPress={() => setStep('provider')}
@@ -246,6 +274,12 @@ export default function CashMockRampScreen() {
               ctaLoading={createOrder.isPending}
             />
           </GuideTarget>
+
+          {actionError ? (
+            <Text style={[styles.errorText, { color: palette.accent }]}>
+              {actionError}
+            </Text>
+          ) : null}
         </View>
       </ScreenShell>
     );
@@ -255,7 +289,7 @@ export default function CashMockRampScreen() {
   return (
     <ScreenShell
       title="Ingresar o retirar"
-      onBack={() => router.back()}
+      onBack={() => (router.canGoBack() ? router.back() : router.replace('/(app)'))}
       rightAction={<CheckpointHelpButton checkpoint="cash" />}
       env={env}
     >
@@ -268,7 +302,7 @@ export default function CashMockRampScreen() {
           style={[styles.simCaption, { color: palette.ink }]}
           maxFontSizeMultiplier={2}
         >
-          Simulación MockRamp · Solo práctica, sin documentos ni disponibilidad en
+          Simulación MockRamp · Sin dinero real, sin documentos ni disponibilidad en
           Colombia.
         </Text>
 
@@ -333,6 +367,12 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   centerText: {
+    textAlign: 'center',
+  },
+  errorText: {
+    fontFamily: FONTS.sansSemiBold,
+    fontSize: 18,
+    lineHeight: 25,
     textAlign: 'center',
   },
 });

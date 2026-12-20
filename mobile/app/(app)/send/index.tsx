@@ -453,6 +453,7 @@ export default function SendScreen() {
           <SummaryCard
             env={env}
             rows={[
+              ['Nota', builtTx.memo],
               ['Costo', '$0'],
               ['Te quedarían', formatPesos(afterCents)],
               ['Red', 'Stellar Testnet'],
@@ -572,7 +573,7 @@ export default function SendScreen() {
   return (
     <ScreenShell
       title="Enviar"
-      onBack={() => router.back()}
+      onBack={() => (router.canGoBack() ? router.back() : router.replace('/(app)'))}
       rightAction={<CheckpointHelpButton checkpoint="send" />}
       env={env}
     >
@@ -597,19 +598,28 @@ export default function SendScreen() {
 
       <GuideTarget targetId="transfer_recipient_list">
         <View>
-          {filteredContacts.map((c) => (
-            <ListRow
-              key={c.id}
-              title={c.name}
-              subtitle={c.shortCode}
-              icon="UserRound"
-              env={env}
-              onPress={() => {
-                setRecipient(c);
-                setStep('amount');
-              }}
-            />
-          ))}
+          {filteredContacts.length === 0 ? (
+            <Text
+              style={[styles.emptyText, { color: palette.ink }]}
+              maxFontSizeMultiplier={2}
+            >
+              No encontramos un contacto con ese nombre. Prueba otra búsqueda o escribe una dirección Stellar.
+            </Text>
+          ) : (
+            filteredContacts.map((c) => (
+              <ListRow
+                key={c.id}
+                title={c.name}
+                subtitle={c.shortCode}
+                icon="UserRound"
+                env={env}
+                onPress={() => {
+                  setRecipient(c);
+                  setStep('amount');
+                }}
+              />
+            ))
+          )}
         </View>
       </GuideTarget>
 
@@ -631,14 +641,18 @@ export default function SendScreen() {
             placeholderTextColor={palette.ink}
             value={manualName}
             onChangeText={setManualName}
+            accessibilityLabel="Nombre del contacto"
+            autoCorrect={false}
           />
           <TextInput
             style={[styles.manualInput, { color: palette.ink, borderColor: palette.line }]}
             placeholder="Dirección G..."
             placeholderTextColor={palette.ink}
             autoCapitalize="characters"
+            autoCorrect={false}
             value={manualAddress}
             onChangeText={setManualAddress}
+            accessibilityLabel="Dirección Stellar G..."
           />
           <BigButton
             label="Continuar"
@@ -737,5 +751,14 @@ const styles = StyleSheet.create({
     fontSize: 18,
     lineHeight: 25,
     textAlign: 'center',
+  },
+  emptyText: {
+    fontFamily: FONTS.sans,
+    fontSize: 18,
+    lineHeight: 26,
+    textAlign: 'center',
+    opacity: 0.82,
+    paddingVertical: 20,
+    paddingHorizontal: 8,
   },
 });
