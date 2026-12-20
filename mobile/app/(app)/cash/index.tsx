@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { MockRampOrder } from '@/api/types';
 import { useSession } from '@/auth/SessionContext';
 import { AmountKeypad } from '@/components/AmountKeypad';
@@ -39,9 +39,11 @@ export default function CashMockRampScreen() {
   const amountPesos = Number(rawPesos) || 0;
   const amountCents = amountPesos * 100;
 
-  useEffect(() => {
-    registerScreen('cash', ['cash_amount_input', 'cash_quote_btn'], ['amount']);
-  }, [registerScreen]);
+  useFocusEffect(
+    useCallback(() => {
+      registerScreen('cash', ['cash_amount_input', 'cash_quote_btn'], ['amount']);
+    }, [registerScreen]),
+  );
 
   useEffect(() => {
     const unsub = registerFieldHandler('amount', {

@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Linking, Pressable, Share, StyleSheet, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { LedgerEvent } from '@/api/types';
 import { useSession } from '@/auth/SessionContext';
 import { BigButton } from '@/components/BigButton';
@@ -113,9 +113,11 @@ export default function HistoryScreen() {
   const [filter, setFilter] = useState<FilterId>('ALL');
   const [selected, setSelected] = useState<LedgerEvent | null>(null);
 
-  useEffect(() => {
-    registerScreen('history', ['history_filters', 'history_list'], []);
-  }, [registerScreen]);
+  useFocusEffect(
+    useCallback(() => {
+      registerScreen('history', ['history_filters', 'history_list'], []);
+    }, [registerScreen]),
+  );
 
   const filtered = useMemo(() => {
     const items = ledger.data ?? [];

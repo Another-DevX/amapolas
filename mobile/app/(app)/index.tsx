@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useSession } from '@/auth/SessionContext';
 import { AmountText } from '@/components/AmountText';
 import { BigButton } from '@/components/BigButton';
@@ -42,20 +42,22 @@ export default function HomeScreen() {
 
   const { data: summary, isLoading, isError, refetch } = useAccountSummary();
 
-  useEffect(() => {
-    registerScreen(
-      'home',
-      [
-        'home_balance_card',
-        'action_charge',
-        'action_transfer',
-        'action_pockets',
-        'action_history',
-        'action_cash',
-      ],
-      [],
-    );
-  }, [registerScreen]);
+  useFocusEffect(
+    useCallback(() => {
+      registerScreen(
+        'home',
+        [
+          'home_balance_card',
+          'action_charge',
+          'action_transfer',
+          'action_pockets',
+          'action_history',
+          'action_cash',
+        ],
+        [],
+      );
+    }, [registerScreen]),
+  );
 
   const closeMenu = () => {
     setMenuOpen(false);

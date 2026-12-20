@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Linking, Share, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Charge } from '@/api/types';
 import { useSession } from '@/auth/SessionContext';
 import { AmountKeypad } from '@/components/AmountKeypad';
@@ -45,13 +45,15 @@ export default function ChargeScreen() {
     }
   }, [currentCharge?.status]);
 
-  useEffect(() => {
-    registerScreen(
-      'charge',
-      ['charge_amount_input', 'charge_note_input', 'charge_generate_btn'],
-      ['amount', 'note'],
-    );
-  }, [registerScreen]);
+  useFocusEffect(
+    useCallback(() => {
+      registerScreen(
+        'charge',
+        ['charge_amount_input', 'charge_note_input', 'charge_generate_btn'],
+        ['amount', 'note'],
+      );
+    }, [registerScreen]),
+  );
 
   useEffect(() => {
     const unsubAmount = registerFieldHandler('amount', {

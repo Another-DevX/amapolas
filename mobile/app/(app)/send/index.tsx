@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Linking, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { TransferBuildResponse, TransferSubmitResponse } from '@/api/types';
 import { useSession } from '@/auth/SessionContext';
 import { useTurnkeyBridge } from '@/auth/TurnkeyBridge';
@@ -120,19 +120,21 @@ export default function SendScreen() {
     );
   }, [contacts, searchQuery]);
 
-  useEffect(() => {
-    // NEVER register confirm or sign buttons as guide targets
-    registerScreen(
-      'send',
-      [
-        'transfer_recipient_list',
-        'transfer_amount_input',
-        'transfer_memo_input',
-        'transfer_review_btn',
-      ],
-      ['recipientName', 'amount', 'memo'],
-    );
-  }, [registerScreen]);
+  useFocusEffect(
+    useCallback(() => {
+      // NEVER register confirm or sign buttons as guide targets
+      registerScreen(
+        'send',
+        [
+          'transfer_recipient_list',
+          'transfer_amount_input',
+          'transfer_memo_input',
+          'transfer_review_btn',
+        ],
+        ['recipientName', 'amount', 'memo'],
+      );
+    }, [registerScreen]),
+  );
 
   useEffect(() => {
     const unsubName = registerFieldHandler('recipientName', {
