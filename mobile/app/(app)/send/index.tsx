@@ -457,12 +457,19 @@ export default function SendScreen() {
             env={env}
             rows={[
               ['Nota', builtTx.memo],
-              ['Costo', '$0'],
+              ['Costo de red', 'Patrocinado'],
               ['Te quedarían', formatPesos(afterCents)],
               ['Red', 'Stellar Testnet'],
               ['Activo', builtTx.assetCode],
             ]}
           />
+
+          <Text
+            style={[styles.sponsorNote, { color: palette.ink }]}
+            maxFontSizeMultiplier={2}
+          >
+            La comisión de red la paga Amapolas con fee bump. Tú no necesitas XLM.
+          </Text>
 
           {signError ? (
             <Text
@@ -748,6 +755,13 @@ const styles = StyleSheet.create({
   },
   halfCol: {
     flex: 1,
+  },
+  sponsorNote: {
+    fontFamily: FONTS.sans,
+    fontSize: 18,
+    lineHeight: 25,
+    textAlign: 'center',
+    opacity: 0.86,
   },
   errorText: {
     fontFamily: FONTS.sansSemiBold,
