@@ -312,16 +312,17 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   noteInput: {
-    minHeight: 48,
-    borderRadius: 12,
-    paddingHorizontal: 14,
+    minHeight: 56,
+    borderRadius: 14,
+    paddingHorizontal: 16,
     fontFamily: FONTS.sans,
-    fontSize: 16,
+    fontSize: 18,
     textAlign: 'center',
   },
   errorText: {
     fontFamily: FONTS.sansSemiBold,
-    fontSize: 16,
+    fontSize: 18,
+    lineHeight: 25,
     textAlign: 'center',
   },
   qrStep: {
@@ -345,8 +346,9 @@ const styles = StyleSheet.create({
   },
   refCaption: {
     fontFamily: FONTS.sans,
-    fontSize: 14,
-    opacity: 0.72,
+    fontSize: 18,
+    lineHeight: 25,
+    opacity: 0.78,
   },
   fullWidth: {
     width: '100%',

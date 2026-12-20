@@ -54,7 +54,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   row: {
-    minHeight: 48,
+    minHeight: 52,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -63,12 +63,14 @@ const styles = StyleSheet.create({
   },
   label: {
     fontFamily: FONTS.sans,
-    fontSize: 17,
+    fontSize: 18,
+    lineHeight: 25,
     flexShrink: 1,
   },
   value: {
     fontFamily: FONTS.sansSemiBold,
     fontSize: 18,
+    lineHeight: 25,
     fontVariant: ['tabular-nums'],
     textAlign: 'right',
     flexShrink: 0,

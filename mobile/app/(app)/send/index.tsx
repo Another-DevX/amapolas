@@ -646,12 +646,15 @@ const styles = StyleSheet.create({
   },
   manualToggle: {
     alignSelf: 'center',
+    justifyContent: 'center',
+    minHeight: 52,
     paddingVertical: 8,
+    paddingHorizontal: 12,
   },
   manualToggleText: {
-    fontFamily: FONTS.sans,
-    fontSize: 15,
-    opacity: 0.72,
+    fontFamily: FONTS.sansMedium,
+    fontSize: 18,
+    opacity: 0.82,
     textDecorationLine: 'underline',
   },
   manualBox: {
@@ -660,12 +663,12 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   manualInput: {
-    minHeight: 48,
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 12,
+    minHeight: 56,
+    borderWidth: 1.5,
+    borderRadius: 12,
+    paddingHorizontal: 14,
     fontFamily: FONTS.sans,
-    fontSize: 16,
+    fontSize: 18,
   },
   amountWrap: {
     gap: 14,
@@ -679,11 +682,11 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   memoInput: {
-    minHeight: 48,
-    borderRadius: 12,
-    paddingHorizontal: 14,
+    minHeight: 56,
+    borderRadius: 14,
+    paddingHorizontal: 16,
     fontFamily: FONTS.sans,
-    fontSize: 16,
+    fontSize: 18,
     textAlign: 'center',
   },
   reviewWrap: {
@@ -703,7 +706,8 @@ const styles = StyleSheet.create({
   },
   errorText: {
     fontFamily: FONTS.sansSemiBold,
-    fontSize: 16,
+    fontSize: 18,
+    lineHeight: 25,
     textAlign: 'center',
   },
 });

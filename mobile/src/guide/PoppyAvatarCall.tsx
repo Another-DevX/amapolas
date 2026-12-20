@@ -5,7 +5,6 @@ import Animated, {
   cancelAnimation,
   useAnimatedStyle,
   useSharedValue,
-  withDelay,
   withRepeat,
   withSequence,
   withSpring,
@@ -13,14 +12,9 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, {
   Circle,
-  Defs,
   Ellipse,
   G,
-  LinearGradient,
   Path,
-  RadialGradient,
-  Rect,
-  Stop,
 } from 'react-native-svg';
 import { FONTS, getPalette, type EnvMode } from '../theme/tokens';
 
@@ -37,7 +31,7 @@ const STATUS_LABEL: Record<PoppyAvatarMode, string> = {
   speaking: 'Hablando',
   listening: 'Escuchando',
   thinking: 'Pensando',
-  idle: 'Toca para hablar',
+  idle: 'Hablar',
 };
 
 /**
@@ -67,19 +61,6 @@ export const PoppyAvatarCall: React.FC<PoppyAvatarCallProps> = ({
   // Character motion
   const bobY = useSharedValue(0);
   const tiltDeg = useSharedValue(0);
-  const ringScale = useSharedValue(1);
-  const ringOpacity = useSharedValue(0);
-  const sparkleOpacity = useSharedValue(0.35);
-
-  // Liquid Siri Aurora Halo (2 counter-rotating gradient layers + spring pulse)
-  const haloRotateCW = useSharedValue(0);
-  const haloRotateCCW = useSharedValue(360);
-  const haloScale = useSharedValue(1);
-
-  // 3 drifting ChatGPT Voice-mode aurora orbs inside PiP frame
-  const orb1Phase = useSharedValue(0);
-  const orb2Phase = useSharedValue(0);
-  const orb3Phase = useSharedValue(0);
 
   // Spring entrance on mount
   useEffect(() => {
@@ -93,94 +74,6 @@ export const PoppyAvatarCall: React.FC<PoppyAvatarCallProps> = ({
     enterTranslateY.value = withSpring(0, { damping: 15, stiffness: 160 });
     enterOpacity.value = withTiming(1, { duration: 240 });
   }, [enterOpacity, enterScale, enterTranslateY, reduceMotion]);
-
-  // Continuous 60fps counter-rotating aurora halo + drifting internal orbs
-  useEffect(() => {
-    cancelAnimation(haloRotateCW);
-    cancelAnimation(haloRotateCCW);
-    cancelAnimation(orb1Phase);
-    cancelAnimation(orb2Phase);
-    cancelAnimation(orb3Phase);
-
-    if (reduceMotion) {
-      haloRotateCW.value = 0;
-      haloRotateCCW.value = 0;
-      orb1Phase.value = 0;
-      orb2Phase.value = 0;
-      orb3Phase.value = 0;
-      return;
-    }
-
-    haloRotateCW.value = withRepeat(
-      withTiming(360, { duration: 5400, easing: Easing.linear }),
-      -1,
-      false,
-    );
-    haloRotateCCW.value = withRepeat(
-      withTiming(0, { duration: 7200, easing: Easing.linear }),
-      -1,
-      false,
-    );
-
-    orb1Phase.value = withRepeat(
-      withSequence(
-        withTiming(1, { duration: 2600, easing: Easing.inOut(Easing.sin) }),
-        withTiming(0, { duration: 2600, easing: Easing.inOut(Easing.sin) }),
-      ),
-      -1,
-      true,
-    );
-    orb2Phase.value = withDelay(
-      600,
-      withRepeat(
-        withSequence(
-          withTiming(1, { duration: 3100, easing: Easing.inOut(Easing.sin) }),
-          withTiming(0, { duration: 3100, easing: Easing.inOut(Easing.sin) }),
-        ),
-        -1,
-        true,
-      ),
-    );
-    orb3Phase.value = withDelay(
-      1200,
-      withRepeat(
-        withSequence(
-          withTiming(1, { duration: 2200, easing: Easing.inOut(Easing.sin) }),
-          withTiming(0, { duration: 2200, easing: Easing.inOut(Easing.sin) }),
-        ),
-        -1,
-        true,
-      ),
-    );
-  }, [haloRotateCCW, haloRotateCW, orb1Phase, orb2Phase, orb3Phase, reduceMotion]);
-
-  // Organic spring pulse on halo when speaking / listening
-  useEffect(() => {
-    cancelAnimation(haloScale);
-    if (reduceMotion) {
-      haloScale.value = 1;
-      return;
-    }
-    if (mode === 'speaking' || mode === 'listening') {
-      haloScale.value = withRepeat(
-        withSequence(
-          withSpring(1.07, { damping: 12, stiffness: 90, mass: 0.9 }),
-          withSpring(0.98, { damping: 12, stiffness: 90, mass: 0.9 }),
-        ),
-        -1,
-        true,
-      );
-    } else {
-      haloScale.value = withRepeat(
-        withSequence(
-          withTiming(1.02, { duration: 1800, easing: Easing.inOut(Easing.sin) }),
-          withTiming(0.99, { duration: 1800, easing: Easing.inOut(Easing.sin) }),
-        ),
-        -1,
-        true,
-      );
-    }
-  }, [haloScale, mode, reduceMotion]);
 
   // Natural blinking every ~3.2s for 140ms
   useEffect(() => {
@@ -214,20 +107,14 @@ export const PoppyAvatarCall: React.FC<PoppyAvatarCallProps> = ({
     return () => clearInterval(interval);
   }, [mode, reduceMotion]);
 
-  // Head bob, breathing sway, listening tilt, pulse ring, and thinking sparkles
+  // Gentle head bob and tilt that communicate speaking, listening and thinking
   useEffect(() => {
     cancelAnimation(bobY);
     cancelAnimation(tiltDeg);
-    cancelAnimation(ringScale);
-    cancelAnimation(ringOpacity);
-    cancelAnimation(sparkleOpacity);
 
     if (reduceMotion) {
       bobY.value = 0;
       tiltDeg.value = mode === 'listening' ? 3 : 0;
-      ringScale.value = 1;
-      ringOpacity.value = mode === 'listening' ? 0.5 : 0;
-      sparkleOpacity.value = mode === 'thinking' ? 0.85 : 0;
       return;
     }
 
@@ -248,7 +135,6 @@ export const PoppyAvatarCall: React.FC<PoppyAvatarCallProps> = ({
         -1,
         true,
       );
-      ringOpacity.value = withTiming(0, { duration: 200 });
     } else if (mode === 'listening') {
       bobY.value = withRepeat(
         withSequence(
@@ -259,21 +145,6 @@ export const PoppyAvatarCall: React.FC<PoppyAvatarCallProps> = ({
         true,
       );
       tiltDeg.value = withTiming(4, { duration: 300, easing: Easing.out(Easing.quad) });
-      ringScale.value = 1;
-      ringOpacity.value = 0.7;
-      ringScale.value = withRepeat(
-        withTiming(1.13, { duration: 1100, easing: Easing.out(Easing.quad) }),
-        -1,
-        false,
-      );
-      ringOpacity.value = withRepeat(
-        withSequence(
-          withTiming(0.65, { duration: 150 }),
-          withTiming(0, { duration: 950, easing: Easing.out(Easing.quad) }),
-        ),
-        -1,
-        false,
-      );
     } else if (mode === 'thinking') {
       bobY.value = withRepeat(
         withSequence(
@@ -284,15 +155,6 @@ export const PoppyAvatarCall: React.FC<PoppyAvatarCallProps> = ({
         true,
       );
       tiltDeg.value = withTiming(-3, { duration: 320 });
-      ringOpacity.value = withTiming(0, { duration: 200 });
-      sparkleOpacity.value = withRepeat(
-        withSequence(
-          withTiming(1, { duration: 500 }),
-          withTiming(0.25, { duration: 500 }),
-        ),
-        -1,
-        true,
-      );
     } else {
       bobY.value = withRepeat(
         withSequence(
@@ -310,9 +172,8 @@ export const PoppyAvatarCall: React.FC<PoppyAvatarCallProps> = ({
         -1,
         true,
       );
-      ringOpacity.value = withTiming(0, { duration: 200 });
     }
-  }, [bobY, mode, reduceMotion, ringOpacity, ringScale, sparkleOpacity, tiltDeg]);
+  }, [bobY, mode, reduceMotion, tiltDeg]);
 
   const entranceStyle = useAnimatedStyle(() => ({
     opacity: enterOpacity.value,
@@ -323,49 +184,7 @@ export const PoppyAvatarCall: React.FC<PoppyAvatarCallProps> = ({
     transform: [{ translateY: bobY.value }, { rotate: `${tiltDeg.value}deg` }],
   }));
 
-  const pulseRingStyle = useAnimatedStyle(() => ({
-    opacity: ringOpacity.value,
-    transform: [{ scale: ringScale.value }],
-  }));
-
-  const sparkleAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: mode === 'thinking' ? sparkleOpacity.value : 0,
-  }));
-
-  const haloCWStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: haloScale.value }, { rotate: `${haloRotateCW.value}deg` }],
-  }));
-
-  const haloCCWStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: haloScale.value }, { rotate: `${haloRotateCCW.value}deg` }],
-  }));
-
-  const orb1Style = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: -12 + orb1Phase.value * 24 },
-      { translateY: -8 + orb1Phase.value * 14 },
-      { scale: 0.92 + orb1Phase.value * 0.2 },
-    ],
-  }));
-
-  const orb2Style = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: 14 - orb2Phase.value * 24 },
-      { translateY: 12 - orb2Phase.value * 18 },
-      { scale: 1.08 - orb2Phase.value * 0.18 },
-    ],
-  }));
-
-  const orb3Style = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: -6 + orb3Phase.value * 14 },
-      { translateY: 16 - orb3Phase.value * 22 },
-      { scale: 0.9 + orb3Phase.value * 0.22 },
-    ],
-  }));
-
   const isActive = mode !== 'idle';
-  const isVoiceLive = mode === 'speaking' || mode === 'listening';
 
   const renderMouth = () => {
     if (mode !== 'speaking') {
@@ -451,12 +270,17 @@ export const PoppyAvatarCall: React.FC<PoppyAvatarCallProps> = ({
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel={`Amapola: ${STATUS_LABEL[mode]}. Toca para hablar o detener`}
-        style={[
+        accessibilityLabel={
+          mode === 'idle'
+            ? 'Amapola. Toca para hablar'
+            : `Amapola: ${STATUS_LABEL[mode]}. Toca para detener`
+        }
+        style={({ pressed }) => [
           styles.card,
           {
             backgroundColor: palette.light,
             borderColor: isActive ? palette.accent : palette.line,
+            opacity: pressed ? 0.94 : 1,
           },
         ]}
       >
@@ -622,29 +446,15 @@ export const PoppyAvatarCall: React.FC<PoppyAvatarCallProps> = ({
 
 const styles = StyleSheet.create({
   wrapper: {
-    width: 118,
-    height: 150,
+    width: 150,
+    height: 176,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  auroraHalo: {
-    position: 'absolute',
-    width: 142,
-    height: 174,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pulseRing: {
-    position: 'absolute',
-    width: 124,
-    height: 156,
-    borderRadius: 24,
-    borderWidth: 2.5,
   },
   card: {
-    width: 118,
-    height: 150,
-    borderRadius: 22,
+    width: 150,
+    height: 176,
+    borderRadius: 24,
     borderWidth: 2,
     overflow: 'hidden',
     alignItems: 'center',
@@ -655,65 +465,8 @@ const styles = StyleSheet.create({
     shadowRadius: 14,
     elevation: 8,
   },
-  orbLayer: {
-    position: 'absolute',
-    top: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  topRow: {
-    position: 'absolute',
-    top: 7,
-    left: 6,
-    right: 6,
-    zIndex: 5,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  liveBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 999,
-  },
-  liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  liveText: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 9,
-  },
-  eqPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-    paddingHorizontal: 5,
-    paddingVertical: 3,
-    borderRadius: 999,
-    height: 16,
-  },
-  eqBar: {
-    width: 2.4,
-    height: 10,
-    borderRadius: 2,
-  },
-  sparklesBadge: {
-    position: 'absolute',
-    top: 26,
-    right: 8,
-    zIndex: 4,
-  },
-  sparklesText: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 12,
-  },
   avatarBox: {
-    marginTop: 10,
+    marginTop: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -722,33 +475,19 @@ const styles = StyleSheet.create({
     bottom: 6,
     left: 6,
     right: 6,
-    borderRadius: 12,
-    paddingVertical: 3,
+    borderRadius: 14,
+    paddingVertical: 4,
     paddingHorizontal: 6,
     alignItems: 'center',
   },
   nameText: {
     fontFamily: FONTS.serifBold,
-    fontSize: 12,
-    lineHeight: 14,
+    fontSize: 18,
+    lineHeight: 21,
   },
   statusText: {
     fontFamily: FONTS.sansBold,
-    fontSize: 10,
-    lineHeight: 13,
-  },
-  edgeGlowTop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 42,
-  },
-  edgeGlowBottom: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 56,
+    fontSize: 18,
+    lineHeight: 22,
   },
 });

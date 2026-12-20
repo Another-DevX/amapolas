@@ -490,8 +490,8 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   nameInput: {
-    minHeight: 64,
-    borderRadius: 12,
+    minHeight: 68,
+    borderRadius: 14,
     paddingHorizontal: 18,
     fontFamily: FONTS.sans,
     fontSize: 22,
@@ -505,7 +505,8 @@ const styles = StyleSheet.create({
   },
   errorText: {
     fontFamily: FONTS.sansSemiBold,
-    fontSize: 16,
+    fontSize: 18,
+    lineHeight: 25,
     textAlign: 'center',
   },
 });

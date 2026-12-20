@@ -114,10 +114,10 @@ export function ListRow({
 
 const styles = StyleSheet.create({
   row: {
-    minHeight: 60,
+    minHeight: 64,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
+    paddingVertical: 14,
     paddingHorizontal: 4,
     gap: 12,
   },
@@ -136,8 +136,9 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     fontFamily: FONTS.sans,
-    fontSize: 15,
-    opacity: 0.78,
+    fontSize: 18,
+    lineHeight: 25,
+    opacity: 0.8,
   },
   value: {
     fontFamily: FONTS.sansSemiBold,

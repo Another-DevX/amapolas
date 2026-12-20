@@ -195,21 +195,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 52,
+    minHeight: LAYOUT.minTouchTarget,
   },
   backBtn: {
-    width: 48,
-    height: 48,
+    width: LAYOUT.minTouchTarget,
+    height: LAYOUT.minTouchTarget,
     alignItems: 'flex-start',
     justifyContent: 'center',
   },
   backPlaceholder: {
-    width: 48,
-    height: 48,
+    width: LAYOUT.minTouchTarget,
+    height: LAYOUT.minTouchTarget,
   },
   rightActionSlot: {
-    minWidth: 48,
-    height: 48,
+    minWidth: LAYOUT.minTouchTarget,
+    minHeight: LAYOUT.minTouchTarget,
     alignItems: 'flex-end',
     justifyContent: 'center',
   },
@@ -221,8 +221,9 @@ const styles = StyleSheet.create({
   subtitle: {
     fontFamily: FONTS.sans,
     fontSize: TYPOGRAPHY.body,
+    lineHeight: 26,
     textAlign: 'center',
-    opacity: 0.88,
+    opacity: 0.9,
   },
   blockedContainer: {
     flex: 1,
@@ -237,6 +238,6 @@ const styles = StyleSheet.create({
   blockedBody: {
     fontFamily: FONTS.sans,
     fontSize: TYPOGRAPHY.body,
-    lineHeight: 26,
+    lineHeight: 27,
   },
 });

@@ -285,7 +285,8 @@ const styles = StyleSheet.create({
   },
   caption: {
     fontFamily: FONTS.sans,
-    fontSize: 17,
+    fontSize: 18,
+    lineHeight: 25,
     textAlign: 'center',
     opacity: 0.9,
   },
@@ -296,13 +297,15 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   pilotToggle: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
+    minHeight: 52,
+    justifyContent: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 14,
   },
   pilotToggleText: {
-    fontFamily: FONTS.sans,
-    fontSize: 13,
-    opacity: 0.45,
+    fontFamily: FONTS.sansMedium,
+    fontSize: 18,
+    opacity: 0.78,
     textDecorationLine: 'underline',
   },
   qaBox: {
@@ -313,14 +316,16 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   qaChip: {
-    minHeight: 44,
+    minHeight: 52,
     borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 12,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     justifyContent: 'center',
   },
   qaChipText: {
     fontFamily: FONTS.sans,
-    fontSize: 15,
+    fontSize: 18,
+    lineHeight: 25,
   },
 });

@@ -323,14 +323,14 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   chip: {
-    minHeight: 40,
+    minHeight: 52,
     borderRadius: 999,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     justifyContent: 'center',
   },
   chipText: {
     fontFamily: FONTS.sansBold,
-    fontSize: 15,
+    fontSize: 18,
   },
   listWrap: {
     gap: 18,

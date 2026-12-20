@@ -313,9 +313,10 @@ const styles = StyleSheet.create({
   },
   simCaption: {
     fontFamily: FONTS.sans,
-    fontSize: 14,
+    fontSize: 18,
+    lineHeight: 25,
     textAlign: 'center',
-    opacity: 0.72,
+    opacity: 0.82,
     paddingHorizontal: 8,
   },
   landingButtons: {

@@ -85,7 +85,6 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [questionText, setQuestionText] = useState('');
   const [showTextInput, setShowTextInput] = useState(false);
-  const [showPracticeInput, setShowPracticeInput] = useState(false);
   const [isEditingFill, setIsEditingFill] = useState(false);
   const [editFillDraft, setEditFillDraft] = useState('');
   const [isMuted, setIsMuted] = useState(false);
@@ -658,7 +657,6 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
             hapticLight();
             stopSpeech();
             void cancelRecording();
-            setShowPracticeInput(false);
             exitPracticeTour();
             onSwitchEnv?.('real');
             router.replace('/(app)');
@@ -684,20 +682,24 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
                   borderColor: palette.line,
                 },
               ]}
-              accessible
-              accessibilityRole="alert"
             >
               <View style={styles.practiceHudHeader}>
-                <Text style={[styles.practiceStepText, { color: palette.accent }]}>
+                <Text
+                  style={[styles.practiceStepText, { color: palette.accent }]}
+                  maxFontSizeMultiplier={1.6}
+                >
                   Paso {stepNumber} de {totalSteps}
                 </Text>
                 <Pressable
                   onPress={handleExitPractice}
-                  hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel="Salir de práctica"
+                  style={styles.practiceExitBtn}
                 >
-                  <Text style={[styles.practicePillSecondaryText, { color: palette.ink }]}>
+                  <Text
+                    style={[styles.practiceExitText, { color: palette.ink }]}
+                    maxFontSizeMultiplier={1.6}
+                  >
                     Salir
                   </Text>
                 </Pressable>
@@ -705,8 +707,9 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
 
               <Text
                 style={[styles.practiceHudBody, { color: palette.ink }]}
-                numberOfLines={2}
+                numberOfLines={3}
                 maxFontSizeMultiplier={1.6}
+                accessibilityLiveRegion="polite"
               >
                 {voiceErrorNote
                   ? voiceErrorNote
@@ -729,12 +732,12 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
                     }}
                     style={[
                       styles.practicePillSecondary,
-                      { borderColor: palette.line, width: 48, flex: 0, paddingHorizontal: 0 },
+                      { borderColor: palette.line, width: 52, flex: 0, paddingHorizontal: 0 },
                     ]}
                     accessibilityRole="button"
                     accessibilityLabel="Paso anterior"
                   >
-                    <LucideIcon name="ArrowLeft" size={18} color={palette.ink} />
+                    <LucideIcon name="ArrowLeft" size={20} color={palette.ink} />
                   </Pressable>
                 ) : null}
 
@@ -751,7 +754,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
                     {currentStep?.nextLabel ?? 'Siguiente'}
                   </Text>
                   {!isLastStep ? (
-                    <LucideIcon name="ChevronRight" size={18} color="#ffffff" />
+                    <LucideIcon name="ChevronRight" size={20} color="#ffffff" />
                   ) : null}
                 </Pressable>
 
@@ -767,7 +770,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
                         state.status === 'recording' ? palette.accent : palette.line,
                       backgroundColor:
                         state.status === 'recording' ? palette.accent : palette.light,
-                      width: 48,
+                      width: 52,
                       flex: 0,
                       paddingHorizontal: 0,
                     },
@@ -779,7 +782,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
                 >
                   <LucideIcon
                     name={state.status === 'recording' ? 'Square' : 'Mic'}
-                    size={18}
+                    size={20}
                     color={state.status === 'recording' ? '#ffffff' : palette.ink}
                   />
                 </Pressable>
@@ -799,22 +802,20 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
               backgroundColor: palette.soft,
             },
           ]}
-          accessible
-          accessibilityRole="alert"
         >
           <Pressable
             onPress={() => speakText(floatingTip)}
             accessibilityRole="button"
             accessibilityLabel="Leer indicación en voz alta"
-            hitSlop={8}
             style={styles.bubbleIcon}
           >
-            <LucideIcon name="Volume2" size={22} color={palette.ink} />
+            <LucideIcon name="Volume2" size={24} color={palette.ink} />
           </Pressable>
 
           <Text
             style={[styles.bubbleText, { color: palette.ink }]}
             maxFontSizeMultiplier={2}
+            accessibilityLiveRegion="polite"
           >
             {floatingTip}
           </Text>
@@ -827,10 +828,9 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
             }}
             accessibilityRole="button"
             accessibilityLabel="Cerrar indicación"
-            hitSlop={10}
             style={styles.bubbleClose}
           >
-            <LucideIcon name="X" size={18} color={palette.ink} />
+            <LucideIcon name="X" size={22} color={palette.ink} />
           </Pressable>
         </View>
       ) : null}
@@ -1189,6 +1189,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   flowerPressable: {
+    minWidth: 72,
+    minHeight: 72,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
@@ -1208,19 +1210,19 @@ const styles = StyleSheet.create({
   },
   flowerLabel: {
     fontFamily: FONTS.sansBold,
-    fontSize: 16,
+    fontSize: 18,
   },
   floatingBubble: {
     position: 'absolute',
     left: 20,
     right: 20,
-    minHeight: 74,
-    borderRadius: 18,
-    paddingHorizontal: 14,
+    minHeight: 84,
+    borderRadius: 20,
+    paddingHorizontal: 12,
     paddingVertical: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 8,
     elevation: 6,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 3 },
@@ -1228,20 +1230,20 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
   },
   bubbleIcon: {
-    width: 32,
-    height: 32,
+    width: 48,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },
   bubbleText: {
     flex: 1,
     fontFamily: FONTS.sans,
-    fontSize: 16,
-    lineHeight: 22,
+    fontSize: 18,
+    lineHeight: 25,
   },
   bubbleClose: {
-    width: 32,
-    height: 32,
+    width: 48,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1249,8 +1251,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 16,
     right: 16,
-    maxHeight: 480,
-    borderRadius: 22,
+    maxHeight: 540,
+    borderRadius: 24,
     borderWidth: 1.5,
     padding: 18,
     elevation: 8,
@@ -1266,13 +1268,15 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   sheetTitle: {
+    flex: 1,
     fontFamily: FONTS.serifBold,
     fontSize: 25,
+    lineHeight: 32,
   },
   voiceToggle: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1309,6 +1313,7 @@ const styles = StyleSheet.create({
   recordingCaption: {
     fontFamily: FONTS.sans,
     fontSize: 19,
+    lineHeight: 26,
     textAlign: 'center',
     marginBottom: 4,
   },
@@ -1319,17 +1324,17 @@ const styles = StyleSheet.create({
   },
   textInput: {
     flex: 1,
-    minHeight: 52,
+    minHeight: 54,
     borderWidth: 1.5,
-    borderRadius: 13,
+    borderRadius: 14,
     paddingHorizontal: 14,
     fontFamily: FONTS.sans,
     fontSize: 18,
   },
   sendBtn: {
     minWidth: 56,
-    minHeight: 52,
-    borderRadius: 13,
+    minHeight: 54,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 14,
@@ -1353,12 +1358,13 @@ const styles = StyleSheet.create({
   },
   responseText: {
     fontFamily: FONTS.sans,
-    fontSize: 17,
-    lineHeight: 24,
+    fontSize: 18,
+    lineHeight: 26,
   },
   clarificationText: {
     fontFamily: FONTS.sansBold,
-    fontSize: 16,
+    fontSize: 18,
+    lineHeight: 25,
   },
   fillCard: {
     borderRadius: 18,
@@ -1369,26 +1375,32 @@ const styles = StyleSheet.create({
   fillTitle: {
     fontFamily: FONTS.serifBold,
     fontSize: 18,
+    lineHeight: 24,
   },
   fillValue: {
     fontFamily: FONTS.serifBold,
     fontSize: 22,
+    lineHeight: 28,
   },
   fillActions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
   fillBtn: {
-    flex: 1,
-    minHeight: 46,
-    borderRadius: 12,
+    flexGrow: 1,
+    flexBasis: 84,
+    minHeight: 52,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 8,
+    paddingVertical: 6,
   },
   fillBtnText: {
     fontFamily: FONTS.serifBold,
-    fontSize: 16,
+    fontSize: 18,
+    textAlign: 'center',
   },
   undoBtn: {
     marginBottom: 6,
@@ -1398,21 +1410,23 @@ const styles = StyleSheet.create({
   },
   voiceErrorText: {
     fontFamily: FONTS.sansSemiBold,
-    fontSize: 15,
+    fontSize: 18,
+    lineHeight: 25,
     marginBottom: 8,
   },
   transcriptText: {
     fontFamily: FONTS.sans,
-    fontSize: 15,
+    fontSize: 18,
+    lineHeight: 25,
     fontStyle: 'italic',
-    opacity: 0.85,
+    opacity: 0.88,
     marginBottom: 8,
   },
   practiceHud: {
     position: 'absolute',
     left: 14,
     right: 14,
-    borderRadius: 20,
+    borderRadius: 22,
     borderWidth: 2,
     padding: 14,
     gap: 10,
@@ -1426,24 +1440,30 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-  },
-  practiceStepBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
+    gap: 8,
   },
   practiceStepText: {
+    flex: 1,
     fontFamily: FONTS.sansBold,
-    fontSize: 13,
+    fontSize: 18,
+    lineHeight: 24,
   },
-  practiceExitLink: {
+  practiceExitBtn: {
+    minWidth: 52,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  practiceExitText: {
     fontFamily: FONTS.serifBold,
-    fontSize: 15,
+    fontSize: 18,
+    textDecorationLine: 'underline',
   },
   practiceHudBody: {
     fontFamily: FONTS.sans,
-    fontSize: 16,
-    lineHeight: 22,
+    fontSize: 18,
+    lineHeight: 25,
   },
   practicePillRow: {
     flexDirection: 'row',
@@ -1451,103 +1471,33 @@ const styles = StyleSheet.create({
   },
   practicePillPrimary: {
     flex: 1.2,
-    minHeight: 40,
-    borderRadius: 12,
+    minHeight: 52,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 10,
+    paddingVertical: 6,
   },
   practicePillPrimaryText: {
     fontFamily: FONTS.serifBold,
-    fontSize: 15,
+    fontSize: 18,
     color: '#ffffff',
+    textAlign: 'center',
+    flexShrink: 1,
   },
   practicePillSecondary: {
     flex: 1,
-    minHeight: 40,
-    borderRadius: 12,
+    minHeight: 52,
+    borderRadius: 13,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 8,
+    paddingVertical: 6,
   },
   practicePillSecondaryText: {
     fontFamily: FONTS.serifBold,
-    fontSize: 15,
-  },
-  handsFreeChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    borderWidth: 1.5,
-  },
-  handsFreeChipText: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 12,
-  },
-  practiceTranscriptLine: {
-    fontFamily: FONTS.sans,
-    fontSize: 14,
-    lineHeight: 19,
-    opacity: 0.85,
-  },
-  practiceSpeakerLabel: {
-    fontFamily: FONTS.sansBold,
-  },
-  inlineFillRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 12,
-  },
-  inlineFillText: {
-    flex: 1,
-    fontFamily: FONTS.sansSemiBold,
-    fontSize: 14,
-  },
-  inlineFillBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 10,
-  },
-  inlineFillBtnText: {
-    fontFamily: FONTS.serifBold,
-    fontSize: 13,
-    color: '#ffffff',
-  },
-  suggestedChipsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingVertical: 2,
-  },
-  suggestedChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: 1.5,
-  },
-  suggestedChipText: {
-    fontFamily: FONTS.sansSemiBold,
-    fontSize: 13,
-  },
-  practiceTextInput: {
-    flex: 1,
-    minHeight: 42,
-    borderWidth: 1.5,
-    borderRadius: 11,
-    paddingHorizontal: 12,
-    fontFamily: FONTS.sans,
-    fontSize: 15,
-  },
-  practiceSendBtn: {
-    minWidth: 46,
-    minHeight: 42,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 12,
+    fontSize: 18,
+    textAlign: 'center',
   },
 });

@@ -383,8 +383,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   bellBtn: {
-    width: 44,
-    height: 44,
+    width: 52,
+    height: 52,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -411,8 +411,8 @@ const styles = StyleSheet.create({
     fontSize: 21,
   },
   eyeBtn: {
-    width: 36,
-    height: 36,
+    width: 48,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -429,7 +429,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     alignSelf: 'flex-start',
-    paddingVertical: 6,
+    minHeight: 52,
+    paddingVertical: 8,
+    paddingRight: 8,
   },
   historyLinkText: {
     fontFamily: FONTS.serif,
@@ -457,28 +459,35 @@ const styles = StyleSheet.create({
   },
   walletStatusRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
   xlmPill: {
     fontFamily: FONTS.sansBold,
-    fontSize: 13,
+    fontSize: 18,
+    fontVariant: ['tabular-nums'],
   },
   explorerLink: {
     marginTop: 4,
+    justifyContent: 'center',
+    minHeight: 48,
     paddingVertical: 4,
   },
   explorerLinkText: {
     fontFamily: FONTS.serifBold,
-    fontSize: 16,
+    fontSize: 18,
   },
   addressTitle: {
     fontFamily: FONTS.sans,
-    fontSize: 15,
-    opacity: 0.8,
+    fontSize: 18,
+    lineHeight: 25,
+    opacity: 0.82,
   },
   addressValue: {
     fontFamily: FONTS.sansBold,
-    fontSize: 17,
+    fontSize: 18,
+    lineHeight: 25,
   },
 });

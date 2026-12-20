@@ -61,12 +61,12 @@ export function PracticeBanner({ env, reserveSpace = false }: PracticeBannerProp
 const styles = StyleSheet.create({
   reservedSlot: {
     width: '100%',
-    height: 44,
+    height: 48,
   },
   container: {
     width: '100%',
-    minHeight: 44,
-    paddingVertical: 8,
+    minHeight: 48,
+    paddingVertical: 10,
     paddingHorizontal: 16,
     alignItems: 'center',
     justifyContent: 'center',

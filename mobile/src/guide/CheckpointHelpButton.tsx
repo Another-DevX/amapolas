@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet } from 'react-native';
 import { useSession } from '../auth/SessionContext';
 import { LucideIcon } from '../components/LucideIcon';
-import { getPalette } from '../theme/tokens';
+import { getPalette, LAYOUT } from '../theme/tokens';
 import { hapticLight } from '../utils/haptics';
 import { useFlowerGuide } from './FlowerGuideContext';
 import type { PracticeCheckpoint } from './practiceTours';
@@ -44,16 +44,16 @@ export function CheckpointHelpButton({
         },
       ]}
     >
-      <LucideIcon name="CircleHelp" size={22} color={palette.ink} />
+      <LucideIcon name="CircleHelp" size={24} color={palette.ink} />
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   button: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: LAYOUT.minTouchTarget,
+    height: LAYOUT.minTouchTarget,
+    borderRadius: LAYOUT.minTouchTarget / 2,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
