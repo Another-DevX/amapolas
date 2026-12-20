@@ -438,7 +438,7 @@ export function registerTransferRoutes(app: FastifyInstance, db: DatabaseSync): 
         const failed = runInTransaction(db, () =>
           failAttemptAndReleaseReservation(db, preCheck.attempt, new Date().toISOString()),
         );
-        return reply.status(409).send({
+        return reply.send({
           ...formatAttempt(failed),
           message: 'La red rechazó el envío. No se descontó dinero.',
         });
