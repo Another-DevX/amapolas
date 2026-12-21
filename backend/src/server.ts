@@ -43,6 +43,9 @@ export async function buildServer(
   });
 
   app.setErrorHandler((error, _request, reply) => {
+    if (!(error instanceof AppError)) {
+      console.error('[server] unhandled error:', error);
+    }
     if (error instanceof AppError) {
       return reply.status(error.statusCode).send({
         error: {

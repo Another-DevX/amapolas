@@ -13,6 +13,7 @@ import {
 import { AppError, type ChargeRow } from '../types.js';
 import {
   AMAP_ASSET_CODE,
+  DEMO_USDC_ASSET_CODE,
   AMAP_ISSUER,
   centsToStellarAmount,
   STELLAR_NETWORK_PASSPHRASE,
@@ -127,25 +128,47 @@ export async function ensureFriendbotFunded(publicKey: string): Promise<Horizon.
 function hasAmapTrustlineInAccount(
   account: Horizon.AccountResponse,
   issuerPublicKey: string,
-): { hasTrustline: boolean; amapBalance: string; xlmBalance: string } {
+): {
+  hasTrustline: boolean;
+  amapBalance: string;
+  hasUsdcTrustline: boolean;
+  usdcBalance: string;
+  xlmBalance: string;
+} {
   let hasTrustline = false;
   let amapBalance = '0.00';
+  let hasUsdcTrustline = false;
+  let usdcBalance = '0.00';
   let xlmBalance = '0.00';
 
   for (const bal of account.balances) {
     if (bal.asset_type === 'native') {
       xlmBalance = bal.balance;
-    } else if (
-      (bal.asset_type === 'credit_alphanum4' || bal.asset_type === 'credit_alphanum12') &&
-      bal.asset_code === AMAP_ASSET_CODE &&
-      bal.asset_issuer === issuerPublicKey
+      continue;
+    }
+    if (
+      bal.asset_type !== 'credit_alphanum4' &&
+      bal.asset_type !== 'credit_alphanum12'
     ) {
+      continue;
+    }
+    if (bal.asset_issuer !== issuerPublicKey) continue;
+    if (bal.asset_code === AMAP_ASSET_CODE) {
       hasTrustline = true;
       amapBalance = bal.balance;
+    } else if (bal.asset_code === DEMO_USDC_ASSET_CODE) {
+      hasUsdcTrustline = true;
+      usdcBalance = bal.balance;
     }
   }
 
-  return { hasTrustline, amapBalance, xlmBalance };
+  return {
+    hasTrustline,
+    amapBalance,
+    hasUsdcTrustline,
+    usdcBalance,
+    xlmBalance,
+  };
 }
 
 async function submitSystemTrustline(
@@ -170,17 +193,18 @@ async function submitSystemTrustline(
   return res.hash;
 }
 
-async function submitSystemAmapPayment(params: {
+async function submitSystemAssetPayment(params: {
   sourceSecret: string;
   issuerPublicKey: string;
   destinationPublicKey: string;
   amountStr: string;
+  assetCode: string;
   memoText?: string;
 }): Promise<{ txHash: string; explorerUrl: string }> {
   const server = getHorizonServer();
   const kp = Keypair.fromSecret(params.sourceSecret);
   const account = await server.loadAccount(kp.publicKey());
-  const amapAsset = new Asset(AMAP_ASSET_CODE, params.issuerPublicKey);
+  const asset = new Asset(params.assetCode, params.issuerPublicKey);
 
   const builder = new TransactionBuilder(account, {
     fee: BASE_FEE,
@@ -188,7 +212,7 @@ async function submitSystemAmapPayment(params: {
   }).addOperation(
     Operation.payment({
       destination: params.destinationPublicKey,
-      asset: amapAsset,
+      asset,
       amount: params.amountStr,
     }),
   );
@@ -204,6 +228,19 @@ async function submitSystemAmapPayment(params: {
     txHash: res.hash,
     explorerUrl: explorerTxUrl(res.hash),
   };
+}
+
+async function submitSystemAmapPayment(params: {
+  sourceSecret: string;
+  issuerPublicKey: string;
+  destinationPublicKey: string;
+  amountStr: string;
+  memoText?: string;
+}): Promise<{ txHash: string; explorerUrl: string }> {
+  return submitSystemAssetPayment({
+    ...params,
+    assetCode: AMAP_ASSET_CODE,
+  });
 }
 
 export async function ensureTestnetBootstrap(db: DatabaseSync): Promise<void> {
@@ -303,6 +340,8 @@ export interface OnChainAccountState {
   sequence: string;
   hasAmapTrustline: boolean;
   amapBalanceCents: number;
+  hasUsdcTrustline: boolean;
+  usdcBalanceCents: number;
   xlmBalance: string;
 }
 
@@ -313,15 +352,20 @@ export async function getAccountOnChainState(
   const server = getHorizonServer();
   try {
     const account = await server.loadAccount(publicKey);
-    const { hasTrustline, amapBalance, xlmBalance } = hasAmapTrustlineInAccount(
-      account,
-      issuerPublicKey,
-    );
+    const {
+      hasTrustline,
+      amapBalance,
+      hasUsdcTrustline,
+      usdcBalance,
+      xlmBalance,
+    } = hasAmapTrustlineInAccount(account, issuerPublicKey);
     return {
       exists: true,
       sequence: account.sequenceNumber(),
       hasAmapTrustline: hasTrustline,
       amapBalanceCents: stellarAmountToCents(amapBalance),
+      hasUsdcTrustline,
+      usdcBalanceCents: stellarAmountToCents(usdcBalance),
       xlmBalance,
     };
   } catch {
@@ -330,6 +374,8 @@ export async function getAccountOnChainState(
       sequence: '0',
       hasAmapTrustline: false,
       amapBalanceCents: 0,
+      hasUsdcTrustline: false,
+      usdcBalanceCents: 0,
       xlmBalance: '0.00',
     };
   }
@@ -383,9 +429,10 @@ export function buildSponsoredFeeBump(
   const sponsorKeypair = Keypair.fromSecret(sponsor.secret_key);
   const innerTxHash = innerTx.hash().toString('hex');
 
+  // Stellar requires a minimum 200-stroop base fee for fee-bump envelopes.
   const feeBump = TransactionBuilder.buildFeeBumpTransaction(
     sponsorKeypair.publicKey(),
-    BASE_FEE,
+    '200',
     innerTx,
     STELLAR_NETWORK_PASSPHRASE,
   );
@@ -496,6 +543,31 @@ export async function issueAmapFromIssuer(
     issuerPublicKey: issuerRow.public_key,
     destinationPublicKey,
     amountStr: centsToStellarAmount(amountCents),
+    memoText,
+  });
+}
+
+/**
+ * Demo-only USDC copy issued by our own Testnet issuer account.
+ * It is NOT Circle USDC and has no real-world value.
+ */
+export async function issueDemoUsdcFromIssuer(
+  db: DatabaseSync,
+  destinationPublicKey: string,
+  amountCents: number,
+  memoText = 'INIT-USDC',
+): Promise<{ txHash: string; explorerUrl: string }> {
+  await ensureTestnetBootstrap(db);
+  const issuerRow = getSystemAccountRow(db, 'amap_issuer');
+  if (!issuerRow) {
+    throw new AppError(500, 'ISSUER_NOT_INITIALIZED', 'Emisor USDC demo no inicializado.');
+  }
+  return submitSystemAssetPayment({
+    sourceSecret: issuerRow.secret_key,
+    issuerPublicKey: issuerRow.public_key,
+    destinationPublicKey,
+    amountStr: centsToStellarAmount(amountCents),
+    assetCode: DEMO_USDC_ASSET_CODE,
     memoText,
   });
 }

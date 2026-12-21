@@ -13,6 +13,8 @@ import { AppError } from '../types.js';
 
 // Deterministic fixed AMAP issuer public key for Testnet pilot (public key only; no secret key stored).
 export const AMAP_ASSET_CODE = 'AMAP';
+// Demo-only copy of USDC issued by our own Testnet issuer (not Circle USDC).
+export const DEMO_USDC_ASSET_CODE = 'USDC';
 export const AMAP_ISSUER = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x41));
 export const STELLAR_NETWORK = 'TESTNET' as const;
 export const STELLAR_NETWORK_PASSPHRASE = Networks.TESTNET;
@@ -118,31 +120,32 @@ export function buildChangeTrustXdr(params: {
   sourcePublicKey: string;
   sequence: string;
   assetIssuer: string;
+  assetCodes?: string[];
 }): string {
   const { sourcePublicKey, sequence, assetIssuer } = params;
-  const feeStroops = Number(BASE_FEE);
+  const assetCodes = params.assetCodes && params.assetCodes.length > 0
+    ? params.assetCodes
+    : [AMAP_ASSET_CODE];
+  const feeStroops = Number(BASE_FEE) * assetCodes.length;
   const account = new Account(sourcePublicKey, sequence);
-  const amapAsset = new Asset(AMAP_ASSET_CODE, assetIssuer);
 
-  const tx = new TransactionBuilder(account, {
+  const builder = new TransactionBuilder(account, {
     fee: String(feeStroops),
     networkPassphrase: STELLAR_NETWORK_PASSPHRASE,
-  })
-    .addOperation(
-      Operation.changeTrust({
-        asset: amapAsset,
-      }),
-    )
-    .setTimeout(300)
-    .build();
+  });
 
-  return tx.toXDR();
+  for (const assetCode of assetCodes) {
+    builder.addOperation(Operation.changeTrust({ asset: new Asset(assetCode, assetIssuer) }));
+  }
+
+  return builder.setTimeout(300).build().toXDR();
 }
 
 export function verifySignedChangeTrustXdr(
   signedXdr: string,
   expectedSource: string,
   expectedIssuer: string,
+  expectedAssetCodes: string[] = [AMAP_ASSET_CODE],
 ): { tx: Transaction; txHash: string } {
   let parsed: ReturnType<typeof TransactionBuilder.fromXDR>;
   try {
@@ -163,18 +166,37 @@ export function verifySignedChangeTrustXdr(
     throw new AppError(400, 'MISSING_USER_SIGNATURE', 'La transacción de trustline debe estar firmada por la usuaria.');
   }
 
-  if (parsed.operations.length !== 1 || parsed.operations[0]?.type !== 'changeTrust') {
-    throw new AppError(400, 'INVALID_OPERATION', 'La transacción debe contener exactamente una operación changeTrust.');
+  const expected = Array.from(new Set(expectedAssetCodes));
+  if (expected.length === 0 || parsed.operations.length !== expected.length) {
+    throw new AppError(
+      400,
+      'INVALID_OPERATION',
+      'La transacción debe contener exactamente las operaciones changeTrust esperadas.',
+    );
   }
 
-  const op = parsed.operations[0];
-  if (
-    !('line' in op) ||
-    !('getCode' in op.line) ||
-    op.line.getCode() !== AMAP_ASSET_CODE ||
-    op.line.getIssuer() !== expectedIssuer
-  ) {
-    throw new AppError(400, 'TX_ASSET_MISMATCH', 'El activo o emisor del trustline no coincide.');
+  const allowed = new Set(expected);
+  const seen = new Set<string>();
+  for (const op of parsed.operations) {
+    if (op.type !== 'changeTrust') {
+      throw new AppError(400, 'INVALID_OPERATION', 'Solo se admiten operaciones changeTrust.');
+    }
+    if (
+      !('line' in op) ||
+      !('getCode' in op.line) ||
+      op.line.getIssuer() !== expectedIssuer
+    ) {
+      throw new AppError(400, 'TX_ASSET_MISMATCH', 'El activo o emisor del trustline no coincide.');
+    }
+    const code = op.line.getCode();
+    if (!allowed.has(code) || seen.has(code)) {
+      throw new AppError(400, 'TX_ASSET_MISMATCH', 'El activo o emisor del trustline no coincide.');
+    }
+    seen.add(code);
+  }
+
+  if (expected.some((code) => !seen.has(code))) {
+    throw new AppError(400, 'TX_ASSET_MISMATCH', 'Falta un trustline esperado en la transacción.');
   }
 
   return {

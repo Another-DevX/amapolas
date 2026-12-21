@@ -11,6 +11,7 @@ import {
 } from '../services/accounting.js';
 import {
   AMAP_ASSET_CODE,
+  DEMO_USDC_ASSET_CODE,
   buildChangeTrustXdr,
   fundPracticeAccountOnTestnet,
   isValidStellarPublicKey,
@@ -28,6 +29,7 @@ import {
   getTestnetContacts,
   isTestMode,
   issueAmapFromIssuer,
+  issueDemoUsdcFromIssuer,
   submitSponsoredXdr,
 } from '../services/stellarOnChain.js';
 import { AppError, type UserRow } from '../types.js';
@@ -35,6 +37,8 @@ import { getEnvHeader, getUserIdHeader } from './helpers.js';
 
 // Initial balance: $84.000 (8,400,000 cents = 84000.00 AMAP) so "$84.000 - $6.000 = $78.000" works immediately.
 const INITIAL_PRACTICE_BALANCE_CENTS = 8_400_000;
+// Demo-only USDC copy: 100.00 USDC (10,000 cents) pre-funded to every new wallet.
+const INITIAL_DEMO_USDC_CENTS = 10_000;
 
 const AuthSessionSchema = z
   .object({
@@ -193,12 +197,17 @@ export function registerAuthRoutes(
       await ensureFriendbotFunded(body.stellarPublicKey);
       const onChain = await getAccountOnChainState(body.stellarPublicKey, issuerPublicKey);
 
-      if (!onChain.hasAmapTrustline) {
+      const missingAssets: string[] = [];
+      if (!onChain.hasAmapTrustline) missingAssets.push(AMAP_ASSET_CODE);
+      if (!onChain.hasUsdcTrustline) missingAssets.push(DEMO_USDC_ASSET_CODE);
+
+      if (missingAssets.length > 0) {
         needsTrustline = true;
         trustlineXdr = buildChangeTrustXdr({
           sourcePublicKey: body.stellarPublicKey,
           sequence: onChain.sequence,
           assetIssuer: issuerPublicKey,
+          assetCodes: missingAssets,
         });
       } else if (onChain.amapBalanceCents === 0) {
         const issued = await issueAmapFromIssuer(
@@ -238,6 +247,15 @@ export function registerAuthRoutes(
           );
         });
       }
+
+      if (onChain.hasUsdcTrustline && onChain.usdcBalanceCents === 0) {
+        await issueDemoUsdcFromIssuer(
+          db,
+          body.stellarPublicKey,
+          INITIAL_DEMO_USDC_CENTS,
+          'INIT-USDC',
+        );
+      }
     } else if (result.created && body.env === 'practica' && config.enableFriendbot) {
       void fundPracticeAccountOnTestnet(body.stellarPublicKey);
     }
@@ -257,6 +275,7 @@ export function registerAuthRoutes(
         network: STELLAR_NETWORK,
         assetCode: AMAP_ASSET_CODE,
         assetIssuer: issuerPublicKey,
+        demoUsdcAssetCode: DEMO_USDC_ASSET_CODE,
         explorerAccountUrl: explorerAccountUrl(result.user.stellar_public_key),
       },
       summary,
@@ -284,72 +303,143 @@ export function registerAuthRoutes(
     }
     const issuerPublicKey = getAmapIssuerPublicKey(db);
 
-    const verified = verifySignedChangeTrustXdr(
-      parsed.data.signedTrustlineXdr,
-      user.stellar_public_key,
-      issuerPublicKey,
-    );
-
-    let trustlineTxHash = verified.txHash;
-    let fundingTxHash = crypto.randomBytes(32).toString('hex');
-    let explorerUrl = explorerTxUrl(fundingTxHash);
+    let trustlineTxHash: string | undefined;
+    let fundingTxHash: string | undefined;
+    let explorerUrl: string | undefined;
     let sponsorPublicKey: string | undefined;
     let trustlineExplorerUrl: string | undefined;
+    let usdcFundingTxHash: string | undefined;
+    let demoUsdcBalanceCents = 0;
+    let amapFunded = false;
 
     if (liveMode) {
-      // Fee-bump sponsorship: the backend sponsor pays the network fee, not the user.
-      const trustRes = await submitSponsoredXdr(db, parsed.data.signedTrustlineXdr);
-      trustlineTxHash = trustRes.txHash;
-      sponsorPublicKey = trustRes.sponsorPublicKey;
-      trustlineExplorerUrl = trustRes.explorerUrl;
-
-      const fundRes = await issueAmapFromIssuer(
-        db,
+      const onChain = await getAccountOnChainState(
         user.stellar_public_key,
-        INITIAL_PRACTICE_BALANCE_CENTS,
-        'INIT-AMAP',
+        issuerPublicKey,
       );
-      fundingTxHash = fundRes.txHash;
-      explorerUrl = fundRes.explorerUrl;
+      const expectedAssets: string[] = [];
+      if (!onChain.hasAmapTrustline) expectedAssets.push(AMAP_ASSET_CODE);
+      if (!onChain.hasUsdcTrustline) expectedAssets.push(DEMO_USDC_ASSET_CODE);
+
+      if (expectedAssets.length > 0) {
+        verifySignedChangeTrustXdr(
+          parsed.data.signedTrustlineXdr,
+          user.stellar_public_key,
+          issuerPublicKey,
+          expectedAssets,
+        );
+        // Fee-bump sponsorship: the backend sponsor pays the network fee, not the user.
+        const trustRes = await submitSponsoredXdr(db, parsed.data.signedTrustlineXdr);
+        trustlineTxHash = trustRes.txHash;
+        sponsorPublicKey = trustRes.sponsorPublicKey;
+        trustlineExplorerUrl = trustRes.explorerUrl;
+      }
+
+      if (!onChain.hasAmapTrustline || onChain.amapBalanceCents === 0) {
+        const fundRes = await issueAmapFromIssuer(
+          db,
+          user.stellar_public_key,
+          INITIAL_PRACTICE_BALANCE_CENTS,
+          'INIT-AMAP',
+        );
+        fundingTxHash = fundRes.txHash;
+        explorerUrl = fundRes.explorerUrl;
+        amapFunded = true;
+      }
+
+      if (!onChain.hasUsdcTrustline || onChain.usdcBalanceCents === 0) {
+        const usdcRes = await issueDemoUsdcFromIssuer(
+          db,
+          user.stellar_public_key,
+          INITIAL_DEMO_USDC_CENTS,
+          'INIT-USDC',
+        );
+        usdcFundingTxHash = usdcRes.txHash;
+        demoUsdcBalanceCents = INITIAL_DEMO_USDC_CENTS;
+      } else {
+        demoUsdcBalanceCents = onChain.usdcBalanceCents;
+      }
+    } else {
+      const verified = verifySignedChangeTrustXdr(
+        parsed.data.signedTrustlineXdr,
+        user.stellar_public_key,
+        issuerPublicKey,
+      );
+      trustlineTxHash = verified.txHash;
+      fundingTxHash = crypto.randomBytes(32).toString('hex');
+      explorerUrl = explorerTxUrl(fundingTxHash);
+      amapFunded = true;
+      demoUsdcBalanceCents = INITIAL_DEMO_USDC_CENTS;
     }
 
     const now = new Date().toISOString();
     runInTransaction(db, () => {
-      db.prepare('UPDATE users SET confirmed_balance_cents = ? WHERE id = ?').run(
-        INITIAL_PRACTICE_BALANCE_CENTS,
-        user.id,
-      );
-      db.prepare(
-        `INSERT OR IGNORE INTO ledger_events (
-          id, env, user_id, type, title, counterparty, amount_cents,
-          reference, tx_hash, op_index, metadata_json, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        crypto.randomUUID(),
-        user.env,
-        user.id,
-        'PRACTICE_FAUCET',
-        'Saldo inicial AMAP (Testnet)',
-        'Amapolas Testnet',
-        INITIAL_PRACTICE_BALANCE_CENTS,
-        'INIT-AMAP',
-        fundingTxHash,
-        0,
-        JSON.stringify({
-          assetCode: AMAP_ASSET_CODE,
-          assetIssuer: issuerPublicKey,
-          trustlineTxHash,
-          explorerUrl,
-        }),
-        now,
-      );
+      if (amapFunded) {
+        db.prepare('UPDATE users SET confirmed_balance_cents = ? WHERE id = ?').run(
+          INITIAL_PRACTICE_BALANCE_CENTS,
+          user.id,
+        );
+        db.prepare(
+          `INSERT INTO ledger_events (
+            id, env, user_id, type, title, counterparty, amount_cents,
+            reference, tx_hash, op_index, metadata_json, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          crypto.randomUUID(),
+          user.env,
+          user.id,
+          'PRACTICE_FAUCET',
+          'Saldo inicial AMAP (Testnet)',
+          'Amapolas Testnet',
+          INITIAL_PRACTICE_BALANCE_CENTS,
+          'INIT-AMAP',
+          fundingTxHash ?? null,
+          0,
+          JSON.stringify({
+            assetCode: AMAP_ASSET_CODE,
+            assetIssuer: issuerPublicKey,
+            trustlineTxHash,
+            explorerUrl,
+            ...(usdcFundingTxHash ? { demoUsdcFundingTxHash: usdcFundingTxHash } : {}),
+          }),
+          now,
+        );
+      }
+      if (usdcFundingTxHash) {
+        db.prepare(
+          `INSERT INTO ledger_events (
+            id, env, user_id, type, title, counterparty, amount_cents,
+            reference, tx_hash, op_index, metadata_json, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          crypto.randomUUID(),
+          user.env,
+          user.id,
+          'PRACTICE_FAUCET',
+          'Saldo inicial USDC demo (Testnet)',
+          'Amapolas Testnet',
+          INITIAL_DEMO_USDC_CENTS,
+          'INIT-USDC',
+          usdcFundingTxHash,
+          0,
+          JSON.stringify({
+            assetCode: DEMO_USDC_ASSET_CODE,
+            assetIssuer: issuerPublicKey,
+            demoOnly: true,
+            explorerUrl: explorerTxUrl(usdcFundingTxHash),
+          }),
+          now,
+        );
+      }
     });
 
     return reply.send({
       activated: true,
-      trustlineTxHash,
-      fundingTxHash,
-      explorerUrl,
+      ...(trustlineTxHash ? { trustlineTxHash } : {}),
+      ...(fundingTxHash ? { fundingTxHash } : {}),
+      ...(explorerUrl ? { explorerUrl } : {}),
+      ...(usdcFundingTxHash ? { demoUsdcFundingTxHash: usdcFundingTxHash } : {}),
+      demoUsdcBalanceCents,
       ...(trustlineExplorerUrl ? { trustlineExplorerUrl } : {}),
       ...(sponsorPublicKey ? { sponsorPublicKey, gasSponsored: true } : {}),
     });

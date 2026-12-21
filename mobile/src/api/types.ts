@@ -16,6 +16,8 @@ export const AccountSummarySchema = z.object({
   pendingReservationsCents: z.number().int(),
   availableBalanceCents: z.number().int(),
   xlmBalance: z.string().optional(),
+  usdcBalance: z.string().optional(),
+  demoUsdcAssetCode: z.string().optional(),
   horizonSynced: z.boolean().optional(),
   explorerAccountUrl: z.string().optional(),
 });

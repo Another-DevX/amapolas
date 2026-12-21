@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { AppError, type AppEnv, type UserRow } from '../types.js';
-import { AMAP_ASSET_CODE, STELLAR_NETWORK } from './stellar.js';
+import { AMAP_ASSET_CODE, DEMO_USDC_ASSET_CODE, STELLAR_NETWORK } from './stellar.js';
 import {
   explorerAccountUrl,
   getAccountOnChainState,
@@ -21,6 +21,8 @@ export interface AccountSummary {
   pendingReservationsCents: number;
   availableBalanceCents: number;
   xlmBalance?: string;
+  usdcBalance?: string;
+  demoUsdcAssetCode?: string;
   horizonSynced?: boolean;
   explorerAccountUrl: string;
 }
@@ -50,7 +52,7 @@ export function getAccountSummary(
   db: DatabaseSync,
   userId: string,
   env: AppEnv,
-  extras?: { xlmBalance?: string; horizonSynced?: boolean },
+  extras?: { xlmBalance?: string; usdcBalance?: string; horizonSynced?: boolean },
 ): AccountSummary {
   const user = requireUserInEnv(db, userId, env);
 
@@ -80,11 +82,13 @@ export function getAccountSummary(
     network: STELLAR_NETWORK,
     assetCode: AMAP_ASSET_CODE,
     assetIssuer: getAmapIssuerPublicKey(db),
+    demoUsdcAssetCode: DEMO_USDC_ASSET_CODE,
     confirmedBalanceCents,
     pocketsTotalCents,
     pendingReservationsCents,
     availableBalanceCents,
     ...(extras?.xlmBalance !== undefined ? { xlmBalance: extras.xlmBalance } : {}),
+    ...(extras?.usdcBalance !== undefined ? { usdcBalance: extras.usdcBalance } : {}),
     ...(extras?.horizonSynced !== undefined ? { horizonSynced: extras.horizonSynced } : {}),
     explorerAccountUrl: explorerAccountUrl(user.stellar_public_key),
   };
@@ -104,6 +108,7 @@ export async function getSyncedAccountSummary(
 
   try {
     const onChain = await getAccountOnChainState(user.stellar_public_key, issuer);
+    const usdcBalance = (onChain.usdcBalanceCents / 100).toFixed(2);
     if (onChain.exists && onChain.hasAmapTrustline) {
       db.prepare('UPDATE users SET confirmed_balance_cents = ? WHERE id = ?').run(
         onChain.amapBalanceCents,
@@ -111,11 +116,13 @@ export async function getSyncedAccountSummary(
       );
       return getAccountSummary(db, userId, env, {
         xlmBalance: onChain.xlmBalance,
+        usdcBalance,
         horizonSynced: true,
       });
     }
     return getAccountSummary(db, userId, env, {
       xlmBalance: onChain.xlmBalance,
+      usdcBalance,
       horizonSynced: onChain.exists,
     });
   } catch (err) {

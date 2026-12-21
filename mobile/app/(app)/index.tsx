@@ -367,6 +367,24 @@ export default function HomeScreen() {
                 ) : null}
               </View>
 
+              {summary?.usdcBalance ? (
+                <View style={[styles.demoAssetRow, { borderColor: palette.line }]}>
+                  <Text
+                    style={[styles.demoAssetLabel, { color: palette.textMuted }]}
+                    maxFontSizeMultiplier={2}
+                  >
+                    USDC demo (sin valor real)
+                  </Text>
+                  <Text
+                    style={[styles.demoAssetValue, { color: palette.ink }]}
+                    maxFontSizeMultiplier={2}
+                    testID="wallet-usdc-balance"
+                  >
+                    {Number(summary.usdcBalance).toFixed(2)} USDC
+                  </Text>
+                </View>
+              ) : null}
+
               <Pressable
                 onPress={() => void Share.share({ message: publicKey })}
                 accessibilityRole="button"
@@ -567,6 +585,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+  },
+  demoAssetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    gap: 12,
+  },
+  demoAssetLabel: {
+    fontFamily: FONTS.sans,
+    fontSize: 16,
+    flexShrink: 1,
+  },
+  demoAssetValue: {
+    fontFamily: FONTS.sansSemiBold,
+    fontSize: 18,
   },
   xlmPill: {
     fontFamily: FONTS.sansBold,
