@@ -13,7 +13,7 @@ named **Amapola**.
 <p align="center">
   <img src="docs/images/01-inicio.png" alt="Amapolas home with available balance and everyday actions" width="240" />
   <img src="docs/images/03-guia-cobrar.png" alt="Amapola explaining and highlighting how to collect a payment" width="240" />
-  <img src="docs/images/18-guia-voz.png" alt="Amapola listening to a spoken question" width="240" />
+  <img src="docs/images/19-voz-widget.png" alt="Compact voice companion keeping the app visible" width="240" />
 </p>
 
 ## Before the wallet, there was a community
@@ -82,10 +82,16 @@ Contextual shortcuts explain the current screen. Visual cues point to the
 relevant control. Voice and text let the user ask in her own words.
 
 The guide uses **Lina**, an ElevenLabs Colombian Spanish voice with a Paisa
-accent. Default explanations and practice instructions use 28 pre-recorded
+accent. Default explanations and practice instructions use 29 pre-recorded
 ElevenLabs clips; dynamic replies use the ElevenLabs API. If audio is
 unavailable, the written response remains—there is no automatic switch to
 another speech provider.
+
+The voice companion is a collapsible, animated capsule rather than a
+screen-covering recording sheet. It keeps the current task visible, with a
+breathing flower and activity waves that respect reduced-motion settings.
+Contextual reminders appear during collections and transfers; users can open
+them for help or dismiss them. These reminders are educational, not fraud detection.
 
 <p align="center">
   <img src="docs/images/02-guia-amapola.png" alt="Contextual guide with quick questions, voice, text, and practice" width="240" />
@@ -287,6 +293,10 @@ SPEC.md                       Original pilot specification (Spanish)
 ```
 
 ## The next chapter
+
+A [three-minute narration and recording plan](docs/video/README.md) is ready:
+one minute on the problem, one on the learning journey, and one on assistance
+during transactions. The final video edit awaits physical-phone recordings.
 
 The next milestone is not another animation or token. It is a person completing
 a sale, understanding the result, and choosing what to do next without needing
