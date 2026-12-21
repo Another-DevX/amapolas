@@ -6,17 +6,22 @@
 | --- | --- | --- |
 | 00:00–01:00 | The problem | Karen's sale, uncertainty, payment screenshots, and community context |
 | 01:00–02:00 | Learning journey | Real app footage: balance, collection, recipient, pockets, history |
-| 02:00–03:00 | Support during transactions | Contextual reminders, safety advice, voice widget, collection QR |
+| 02:00–03:00 | Support during transactions | Contextual reminders, voice widget, transfer review and receipt |
 
 The narration is in Spanish, using the same Colombian **Lina / ElevenLabs**
 voice as the application. Each of the nine scenes lasts 20 seconds.
 
 - Recording guide audio: [`narracion-3min.mp3`](narracion-3min.mp3)
+- **Final video:** [`amapolas-demo-3min.mp4`](amapolas-demo-3min.mp4)
+- Optional Spanish captions: [`amapolas-demo-3min.srt`](amapolas-demo-3min.srt)
 - Spanish script and phone recording checklist: [`GUION.md`](GUION.md)
 - Editable narration and scene plan: `storyboard.json`
 
-**Final edit pending the user's physical-phone recordings.** The planned export
-is `amapolas-demo-3min.mp4`; it has not been rendered or included yet.
+The final export is **180 seconds, 1280 × 720, 30 fps, H.264 / AAC**, using the
+two physical-phone recordings supplied by the project owner. Original footage
+is not modified or committed. See [source and edit notes](EDIT.md).
+
+[![Watch the Amapolas demo](poster.jpg)](amapolas-demo-3min.mp4)
 
 Karen is a fictional demonstration persona, not a participant testimonial.
 The recorded application uses an existing pilot wallet; it does not show a
@@ -51,14 +56,20 @@ each time it runs. It does not modify an existing phone wallet.
    ```
 
 3. Record the learning journey on the physical phone as described in `GUION.md`.
-   Save a copy as `demo-captures/video/learning.mp4`. The optional emulator
+   Save a copy as `demo-captures/video/phone-learning-original.mp4`. The optional emulator
    capture script is retained for reproducibility, but phone footage is preferred:
 
    ```bash
    python3 scripts/capture-learning-demo.py
    ```
 
-4. Record the support journey on the phone to `demo-captures/video/support.mp4`.
+4. Prepare the physical-phone interaction footage:
+
+   ```bash
+   python3 scripts/prepare-phone-footage.py --support /path/to/IMG_1498.MOV
+   python3 scripts/assemble-demo-narration.py
+   ```
+
 5. Run `scripts/render-demo-video.py` with a Python environment containing
    Pillow, plus FFmpeg and FFprobe on PATH. The current renderer uses macOS
    Georgia and Arial fonts.

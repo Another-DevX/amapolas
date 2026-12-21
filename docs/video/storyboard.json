@@ -35,7 +35,7 @@
       "title": "Primero,\nun espacio seguro.",
       "caption": "Recorrido real de la app.\nLa banda morada identifica la práctica.",
       "narration": "El recorrido empieza practicando. Karen abre la flor y encuentra a Amapola. La banda morada le recuerda que está en práctica, sin dinero real. El primer paso es reconocer su saldo disponible y ubicar las acciones que necesita.",
-      "video": "demo-captures/video/learning.mp4",
+      "video": "demo-captures/video/phone-edit/learning-1.mp4",
       "videoStart": 0
     },
     {
@@ -44,8 +44,8 @@
       "title": "Una tarea.\nUn paso a la vez.",
       "caption": "Cobrar, revisar un envío y entender los apartados.\nKaren puede volver o detenerse.",
       "narration": "Amapola señala dónde escribir el valor de una venta. Después muestra cómo elegir un contacto y explica los apartados para materiales. Karen puede avanzar, volver al paso anterior o quedarse en una pantalla. No tiene que memorizar todo de una vez.",
-      "video": "demo-captures/video/learning.mp4",
-      "videoStart": 20
+      "video": "demo-captures/video/phone-edit/learning-2.mp4",
+      "videoStart": 0
     },
     {
       "id": "06-aprender-autonomia",
@@ -53,8 +53,8 @@
       "title": "Repetir.\nEntender.\nElegir.",
       "caption": "Cinco pasos de aprendizaje.\nLa autonomía es el objetivo, no una promesa medida.",
       "narration": "El recorrido termina en movimientos, donde puede revisar lo que ocurrió. La meta del piloto es que Karen pueda repetir el proceso sin que alguien tome el teléfono por ella. Aprender aquí significa reconocer lo que hace, no confiar a ciegas.",
-      "video": "demo-captures/video/learning.mp4",
-      "videoStart": 40
+      "video": "demo-captures/video/phone-edit/learning-3.mp4",
+      "videoStart": 0
     },
     {
       "id": "07-apoyo-transferencia",
@@ -62,7 +62,7 @@
       "title": "Amapola se asoma.\nKaren decide.",
       "caption": "Una invitación discreta a revisar.\nSin confirmar ni firmar por la usuaria.",
       "narration": "Cuando entra a enviar dinero, Amapola se asoma con una invitación a revisar. Karen puede tocarla y preguntar qué debe comprobar. El nombre, el código y el monto siguen en sus manos. La guía no confirma ni firma la transferencia.",
-      "video": "demo-captures/video/support.mp4",
+      "video": "demo-captures/video/phone-edit/support-1.mp4",
       "videoStart": 0
     },
     {
@@ -71,17 +71,17 @@
       "title": "Preguntar sin\nperder la pantalla.",
       "caption": "Voz colombiana de ElevenLabs.\nWidget expandible, no una pantalla bloqueada.",
       "narration": "Si algo le genera dudas, puede preguntar por voz o escribir. Amapola habla desde una pequeña cápsula que se expande y se contrae. La pantalla sigue disponible. Ante presión o promesas extrañas, la recomendación es detenerse y verificar por un canal conocido.",
-      "video": "demo-captures/video/support.mp4",
-      "videoStart": 20
+      "video": "demo-captures/video/phone-edit/support-2.mp4",
+      "videoStart": 0
     },
     {
-      "id": "09-apoyo-cierre",
+      "id": "09-apoyo-cierre-v2",
       "chapter": "Ayuda durante las transacciones",
       "title": "Su negocio.\nEn sus manos.",
       "caption": "Piloto en Stellar Testnet. Sin dinero real.\nAcompañar no es garantizar que no exista fraude.",
-      "narration": "Y al cobrar, una captura no basta: hay que verificar la transacción antes de entregar el pedido. Este es un piloto en Stellar Testnet, sin dinero real. Amapolas acompaña a Karen para entender y decidir. Su negocio, en sus manos.",
-      "video": "demo-captures/video/support.mp4",
-      "videoStart": 40
+      "narration": "Antes de confirmar, Karen revisa el nombre y el monto. Luego puede consultar el recibo. Este es un piloto en Stellar Testnet, sin dinero real. Amapolas acompaña para entender y decidir. Su negocio, en sus manos.",
+      "video": "demo-captures/video/phone-edit/support-3.mp4",
+      "videoStart": 0
     }
   ]
 }

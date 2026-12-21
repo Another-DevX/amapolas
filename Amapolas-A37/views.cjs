@@ -1,0 +1,82 @@
+const pages=[];let section
+const add=(id,name,draw,help)=>pages.push({section,id,name,draw,help})
+const status=(id,title,back,ic,h,m,b,next)=>add(id,title,u=>{u.header(title,back);u.state(ic,h,m,b,next)})
+const list=(id,name,back,rows)=>add(id,name,u=>{u.header(name,back);rows.forEach(([s,to,ic,sub,v],i)=>u.row(s,189+i*74,to,ic,sub,v))})
+
+section='Acceso'
+function google(u,y,to){u.btn('Continuar con Google',y,to,1)}
+add('login','Acceso con Google',u=>{u.flower(96,147,.43);u.text('Amapolas',158,34,221,1,'middle',u.ink,true);u.plant(220,303,1.08);u.note('Tu negocio, en tus manos.',509,22);google(u,555,'loading');u.note('Usa siempre la misma cuenta.',659,17)})
+add('loading','Abrir billetera',u=>{u.header('Acceso','login');u.dot(195,300,51,u.soft);u.icon('RefreshCw',195,300,42);u.note('Abriendo tu billetera…',429,24);u.note('Verificando tu cuenta de Google',477,18);u.link('home',22,220,346,330,'Simular verificación')})
+status('authError','Acceso','login','WifiOff','No pudimos entrar','Revisa tu conexión e inténtalo|con la misma cuenta de Google.','Volver a intentar','login')
+status('authCancel','Acceso','login','Lock','Acceso cancelado','Tu sesión sigue cerrada.','Volver','login')
+section='Inicio'
+add('home','Inicio',u=>u.home())
+add('hidden','Saldo oculto',u=>{u.home();u.link('home',135,185,54,54,'Mostrar saldo')})
+list('menu','Mi billetera','home',[['Preferencias de guía','settings','Settings'],['Ayuda','help','CircleHelp'],['Cerrar sesión','login','LogOut']])
+add('history','Movimientos',u=>{u.header('Movimientos','home');u.text('Hoy',197,19,25,1,'start');u.row('Venta',216,'receipt','Store','Ana Ruiz · 10:42','+$15.000');u.text('Ayer',364,19,25,1,'start');u.row('Materiales',390,'paid','Layers','Marta Gil · 14:18','−$8.000')})
+add('receipt','Detalle de ingreso',u=>{u.header('Movimiento','history');u.amount('+$15.000',259);u.summary([['De','Ana Ruiz'],['Concepto','Venta'],['Estado','Recibido'],['Hora','10:42 a. m.'],['Referencia','018']],310);u.btn('Listo',641,'home')})
+add('paid','Detalle de gasto',u=>{u.header('Movimiento','history');u.amount('−$8.000',259);u.summary([['Para','Marta Gil'],['Concepto','Materiales'],['Estado','Enviado'],['Hora','2:18 p. m.']],310);u.btn('Listo',641,'home')})
+section='Cobrar'
+const amountView=(id,title,cap,m,next,back,help)=>add(id,title,u=>{u.header(title,back);u.note(cap,198);u.amount(m,271);u.keypad(next)},help)
+amountView('charge','Cobrar','¿Cuánto vas a cobrar?','$15.000','qr','home','helpPay')
+add('qr','Cobro pendiente',u=>{u.header('Cobrar','charge');u.amount('$15.000',243);u.qr();u.icon('Clock',88,577,22,u.accent);u.text('Esperando el pago',583,19,214);u.btn('Compartir enlace',629,'share',1,22,346,'Share2');u.link('received',60,282,270,310,'Simular ingreso')},'helpPay')
+status('share','Compartir cobro','qr','Share2','Enlace de cobro','Valor de la venta · $15.000|No incluye tu saldo.','Volver al cobro','qr')
+function success(id,title,m,caption){add(id,title,u=>{u.dot(195,241,45,u.soft);u.icon('Check',195,241,48);u.text(title,349,29,195,1,'middle',u.ink,true);u.amount(m,448,m.includes("USDC")?48:61);u.note(caption,508);u.btn('Listo',626,'home')})}
+success('received','Pago recibido','$15.000','De Ana Ruiz')
+status('partial','Verificar pago','qr','CircleAlert','Falta una parte','Recibiste $5.000 de $15.000.|Faltan $10.000.','Ver movimientos','history')
+status('waiting','Verificar pago','qr','Clock','Aún no aparece','Revisa en tu cuenta antes|de entregar el pedido.','Volver a consultar','qr')
+section='Enviar'
+add('recipient','Destinatario',u=>{u.header('Enviar','home');u.note('¿A quién?',203,25);u.rect(22,240,346,58,13,u.light);u.icon('Search',49,269);u.text('Buscar por nombre',276,18,78,0,'start');u.row('Ana Ruiz',330,'send','UserRound','AR-27');u.row('Marta Gil',407,'other','UserRound','MG-15')},'helpSend')
+amountView('send','Enviar a Ana Ruiz','AR-27  ·  Disponible $84.000','$15.000','check','recipient','helpSend')
+amountView('other','Enviar a Marta','MG-15  ·  Disponible $84.000','$8.000','otherCheck','recipient','helpSend')
+function review(id,who,m,after,b,next){add(id,'Revisar envío',u=>{u.header('Revisa el envío',b);u.note(who,208,23);u.amount(m,293);u.summary([['Costo','$0'],['Te quedarían',after]],343);u.btn('Enviar '+m,545,next);u.btn('Corregir',620,b,2,19,170);u.btn('Cancelar',620,'home',2,197,170)},'helpSend')}
+review('check','Ana Ruiz · AR-27','$15.000','$69.000','send','sent')
+review('otherCheck','Marta Gil · MG-15','$8.000','$76.000','other','sentM')
+success('sent','Envío completado','$15.000','Para Ana Ruiz')
+success('sentM','Envío completado','$8.000','Para Marta Gil')
+status('offline','Estado del envío','home','WifiOff','Sin conexión','No pudimos verificar el envío.|No lo repitas.','Consultar estado','pending')
+status('pending','Estado del envío','home','Clock','Verificando el envío','Puedes volver a consultar|sin repetir la operación.','Consultar estado','sent')
+status('insufficient','Enviar','send','CircleAlert','Saldo insuficiente','Tienes $84.000 disponibles.|Elige un valor menor.','Corregir valor','send')
+status('failed','Estado del envío','home','CircleAlert','El envío falló','No se descontó dinero.|Revisa los datos del envío.','Revisar datos','recipient')
+section='Apartados'
+add('pots','Apartados',u=>{u.header('Apartados','home');u.rect(22,196,346,218,21,u.light);u.plant(330,283,.92);u.text('Materiales',257,23,44,1,'start',u.ink,true);u.text('$0',333,51,44,1,'start',u.ink,true);u.link('pocket',22,196,346,218,'Materiales');u.btn('Crear apartado',492,'newPot',1,22,346,'Plus')},'helpPot')
+add('newPot','Crear apartado',u=>{u.header('Crear apartado','pots');u.note('¿Cómo quieres llamarlo?',225);u.rect(22,263,346,68,12,u.light);u.text('Materiales',307,23,43,0,'start');u.btn('Guardar nombre',610,'pots')})
+amountView('pocket','Materiales','¿Cuánto quieres apartar?','$6.000','potCheck','pots','helpPot')
+add('potCheck','Revisar apartado',u=>{u.header('Revisa el apartado','pocket');u.note('Materiales',214,24);u.amount('$6.000',295);u.summary([['Te quedarían','$78.000'],['Total en tu cuenta','$84.000']],340);u.note('Tu plata sigue en tu cuenta.',514);u.btn('Confirmar apartado',561,'reserved');u.btn('Corregir',634,'pocket',2,22,166);u.btn('Cancelar',634,'home',2,202,166)},'helpPot')
+add('reserved','Plata apartada',u=>{u.header('Materiales','home');u.amount('$6.000',265);u.note('Plata apartada',313);u.summary([['Disponible','$78.000'],['Total','$84.000']],367);u.btn('Devolver al disponible',552,'release',1);u.btn('Listo',630,'home',2)})
+status('release','Materiales','reserved','Layers','Liberar $6.000','Volverías a tener $84.000|disponibles en tu cuenta.','Confirmar','home')
+section='Efectivo'
+add('ramp','Ingresar o retirar',u=>{u.header('Ingresar o retirar','home');u.plant(185,254,1.04);u.btn('Ingresar efectivo',484,'deposit',0,22,346,'ArrowDownLeft');u.btn('Retirar efectivo',565,'withdraw',1,22,346,'ArrowUpRight')},'helpCash')
+amountView('deposit','Ingresar efectivo','¿Cuánto vas a entregar?','$40.000','quoteIn','ramp','helpCash')
+amountView('withdraw','Retirar efectivo','¿Cuánto quieres recibir?','$40.000','quoteOut','ramp','helpCash')
+for(let d of [true,false]){let k=d?'In':'Out',back=d?'deposit':'withdraw';add('quote'+k,d?'Revisa el ingreso':'Revisa el retiro',u=>{u.header(d?'Revisa el ingreso':'Revisa el retiro',back);u.note(d?'Entregas en efectivo':'Recibes en efectivo',199);u.amount('$40.000',273);u.summary([['Cambio','1 USDC = $4.000'],['Comisión','0,50 USDC'],[d?'Recibes':'Total a descontar',d?'9,50 USDC':'10,50 USDC'],['Validez','2 minutos']],300);u.btn('Continuar',570,'provider'+k);u.btn('Cancelar',637,'home',2)},'helpCash')
+status('provider'+k,'Proveedor','quote'+k,'ShieldCheck','Verifica tu identidad','El proveedor te pedirá tus datos.|La guía no puede verlos.','Ver instrucciones','cash'+k)
+status('cash'+k,d?'Ingreso pendiente':'Retiro pendiente','ramp','Banknote',d?'Entrega el efectivo':'Recoge el efectivo','Sigue las instrucciones del punto|autorizado por el proveedor.','Consultar estado','done'+k)
+success('done'+k,d?'Ingreso completado':'Retiro completado',d?'9,50 USDC':'$40.000',d?'Recibidos en tu cuenta':'Entregados en efectivo')}
+status('expired','Cotización','ramp','Clock','Cotización vencida','Consulta el nuevo valor antes|de decidir si quieres continuar.','Consultar otra vez','ramp')
+status('unavailable','Efectivo','home','CircleAlert','Servicio no disponible','Por ahora no hay un proveedor|disponible para esta operación.','Volver al inicio','home')
+section='Guía'
+function help(id,title,rows,back){add(id,title,u=>{u.header(title,back);rows.forEach(([q,n],i)=>u.row(q,200+i*80,n,'CircleHelp'));u.btn('Hablar',520,'voice',1,21,167,'Mic');u.btn('Escribir',520,'write',1,201,168,'PenLine');u.btn('Cerrar',633,back,2)})}
+help('help','¿Qué necesitas?',[['Cómo cobrar','point'],['Cómo apartar plata','helpPot'],['Entender mi saldo','explain']],'home')
+help('helpPay','Sobre este cobro',[['Cómo verificar el pago','verify'],['Qué pasa si no aparece','waiting'],['Qué muestra el QR','qrInfo']],'qr')
+help('helpSend','Sobre este envío',[['Qué debo revisar','underline'],['Llenar un borrador','write'],['Cómo corregir el valor','correct']],'recipient')
+help('helpPot','Sobre apartados',[['Cómo separar plata','pointPot'],['Entender mi saldo','explain']],'pots')
+help('helpCash','Sobre el efectivo',[['Qué es la comisión','fee'],['Cómo funciona el cambio','rate']],'ramp')
+add('point','Señalar un control',u=>{u.home();u.rect(16,406,176,66,18,'none',u.accent,3);u.cursor(158,449);u.guide('Toca Cobrar para elegir|el valor de la venta.')})
+add('pointPot','Guiar un apartado',u=>{u.home();u.cursor(187,536);u.guide('En Apartados puedes guardar|plata para materiales.')})
+add('underline','Subrayar datos',u=>{u.header('Revisa el envío','send');u.note('Ana Ruiz · AR-27',213,24);u.rect(96,227,198,3,1,u.accent);u.cursor(286,225);u.amount('$15.000',322);u.summary([['Costo','$0'],['Te quedarían','$69.000']],374);u.guide('Revisa el nombre y el código.|Puedes volver y corregirlos.')},'helpSend')
+add('voice','Voz',u=>{u.header('Te escucho','help');for(let i=-12;i<=12;i++){let h=12+Math.abs(Math.cos(i*2.1))*75*(1-Math.abs(i)/13);u.rect(193+i*10,311-h/2,5,h,2,u.accent)}u.note('Habla cuando quieras.',440);u.btn('Terminar de hablar',550,'transcript',0,22,346,'Square');u.btn('Cancelar',626,'help',2)})
+add('transcript','Transcripción',u=>{u.header('¿Entendí bien?','voice');u.note('“Llena un envío a Ana Ruiz|por quince mil pesos”.',256,23);u.note('Puedes corregir lo que escuché.',408,18);u.btn('Ver borrador',550,'draft');u.btn('Corregir',629,'write',2)})
+add('write','Pregunta escrita',u=>{u.header('Escribir','help');u.rect(22,204,346,146,18,u.light);u.note('Llena un envío a Ana Ruiz|por quince mil pesos.',253);u.note('Podrás revisar cada dato.',417);u.btn('Pedir ayuda',583,'draft')})
+add('draft','Borrador asistido',u=>{u.header('Borrador','recipient');u.summary([['Para','Ana Ruiz · AR-27'],['Valor','$15.000']],211);u.rect(190,263,157,3,1,u.accent);u.cursor(209,266);u.note('Aún no se ha enviado nada.',412);u.btn('Revisar envío',527,'check');u.btn('Corregir',601,'send',2,20,170);u.btn('Descartar',601,'home',2,199,170)},'helpSend')
+list('ambiguous','¿Cuál Ana?','write',[['Ana Ruiz','draft','UserRound','AR-27'],['Ana Gil','recipient','UserRound','AG-82'],['Volver a escribir','write','PenLine']])
+status('explain','Disponible','help','Wallet','Lo que puedes usar','Es tu saldo menos lo que|guardaste en apartados.','Ver apartados','pots')
+status('verify','Verificar pago','helpPay','ReceiptText','Revisa tu cuenta','Busca la venta y verifica el valor.|Una foto no confirma el pago.','Volver al cobro','qr')
+status('qrInfo','Código QR','helpPay','Info','Tu código de cobro','El cliente lo escanea para ver|cuánto debe pagar y a quién.','Volver','qr')
+status('fee','Comisión','helpCash','Info','Costo del servicio','El proveedor cobra este valor.|Revisa el total antes de seguir.','Volver','ramp')
+status('rate','Cambio','helpCash','ArrowDownUp','Valor de cambio','Indica cuántos pesos equivale|cada USDC en esta cotización.','Volver','ramp')
+status('noMic','Micrófono','help','Mic','Sin permiso de voz','Puedes escribir tu pregunta|o elegir una opción de ayuda.','Escribir','write')
+status('noModel','Guía local','help','WifiOff','Ayuda sin conexión','Elige una pregunta para seguir|sin usar el micrófono.','Ver preguntas','help')
+list('settings','Preferencias','menu',[['Leer en voz alta',null,'Volume2','','No'],['Reducir movimiento',null,'HandCoins','','Sí'],['Guía visual',null,'Eye','','Sí']])
+status('correct','Corregir valor','helpSend','Pencil','Vuelve al valor','Toca Corregir antes de enviar.|Comprueba el nuevo total.','Volver','helpSend')
+module.exports=pages

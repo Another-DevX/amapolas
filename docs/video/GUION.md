@@ -61,4 +61,4 @@ Si algo le genera dudas, puede preguntar por voz o escribir. Amapola habla desde
 
 ### 02:40–03:00 · Su negocio. En sus manos.
 
-Y al cobrar, una captura no basta: hay que verificar la transacción antes de entregar el pedido. Este es un piloto en Stellar Testnet, sin dinero real. Amapolas acompaña a Karen para entender y decidir. Su negocio, en sus manos.
+Antes de confirmar, Karen revisa el nombre y el monto. Luego puede consultar el recibo. Este es un piloto en Stellar Testnet, sin dinero real. Amapolas acompaña para entender y decidir. Su negocio, en sus manos.

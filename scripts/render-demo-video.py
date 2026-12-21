@@ -2,10 +2,12 @@
 
 Requires Pillow and ffmpeg/ffprobe. Run from any directory after capture and narration.
 """
+import argparse
 import json
 from pathlib import Path
 import subprocess
 import textwrap
+import sys
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -16,6 +18,9 @@ WORK.mkdir(parents=True, exist_ok=True)
 OUT = ROOT / "docs/video"
 CREAM, GREEN, CORAL, MUTED = "#FFFCF4", "#064B38", "#C43E24", "#41665B"
 FONTS = Path("/System/Library/Fonts/Supplemental")
+parser = argparse.ArgumentParser()
+parser.add_argument("--cards-only", action="store_true")
+options = parser.parse_args()
 
 def run(*args):
     subprocess.run(list(map(str, args)), check=True)
@@ -58,7 +63,7 @@ def card(scene, index):
                              fill=GREEN, spacing=7)
             y += 118
     else:
-        d.rounded_rectangle((900, 26, 1234, 694), radius=34, fill=GREEN)
+        d.rounded_rectangle((842, 26, 1234, 694), radius=34, fill=GREEN)
     file = WORK / f'{scene["id"]}.png'
     image.save(file)
     return file
@@ -77,27 +82,26 @@ for index, scene in enumerate(STORY["scenes"]):
     if audio_duration > 19.3:
         raise ValueError(f'{scene["id"]}: narration {audio_duration:.2f}s exceeds its 20s slot. Shorten and regenerate.')
     background = card(scene, index)
+    if options.cards_only:
+        print(background, flush=True)
+        continue
     target = WORK / f'{scene["id"]}.mp4'
     args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-            "-loop", "1", "-framerate", "30", "-i", background]
+             "-loop", "1", "-framerate", "30", "-i", background]
     if scene.get("video"):
         video = ROOT / scene["video"]
         if duration(video) < scene.get("videoStart", 0) + 19.7:
             raise ValueError(f"Not enough real footage in {video}")
-        args += ["-ss", str(scene.get("videoStart", 0)), "-i", video, "-i", audio]
+        args += ["-ss", str(scene.get("videoStart", 0)), "-i", video]
         filters = (
-            "[1:v]scale=-2:620,setsar=1,fps=30[phone];"
-            "[0:v][phone]overlay=x=924:y=50:shortest=1,format=yuv420p[v];"
-            "[2:a]adelay=500:all=1,apad,atrim=duration=20,asetpts=N/SR/TB[a]"
+            "[1:v]scale=-2:640,setsar=1,fps=30[phone];"
+            "[0:v][phone]overlay=x=1038-overlay_w/2:y=40,format=yuv420p[v]"
         )
-        args += ["-filter_complex", filters, "-map", "[v]", "-map", "[a]"]
+        args += ["-filter_complex", filters, "-map", "[v]", "-an"]
     else:
-        args += ["-i", audio, "-vf", "format=yuv420p",
-                 "-af", "adelay=500:all=1,apad,atrim=duration=20",
-                 "-map", "0:v", "-map", "1:a"]
-    args += ["-t", "20", "-c:v", "libx264", "-preset", "fast", "-crf", "24",
-             "-r", "30", "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
-             "-ac", "2", "-movflags", "+faststart", target]
+        args += ["-vf", "format=yuv420p", "-map", "0:v", "-an"]
+    args += ["-t", "20", "-c:v", "libx264", "-preset", "fast", "-crf", "23", "-threads", "2",
+             "-r", "30", "-movflags", "+faststart", target]
     run(*args)
     segments.append(target)
     # External captions cover the same narration, split into readable phrases.
@@ -109,10 +113,15 @@ for index, scene in enumerate(STORY["scenes"]):
         subtitles.append(f"{len(subtitles)+1}\n{stamp(start)} --> {stamp(end)}\n{chunk}\n")
     print(f"Rendered {scene['id']} ({audio_duration:.2f}s narration)", flush=True)
 
+if options.cards_only:
+    sys.exit(0)
+
 concat = WORK / "concat.txt"
 concat.write_text("".join(f"file '{file}'\n" for file in segments))
 run("ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat",
-    "-safe", "0", "-i", concat, "-c", "copy", "-movflags", "+faststart",
+    "-safe", "0", "-i", concat, "-i", OUT / "narracion-3min.mp3",
+    "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
+    "-b:a", "160k", "-t", "180", "-movflags", "+faststart",
     OUT / "amapolas-demo-3min.mp4")
 (OUT / "amapolas-demo-3min.srt").write_text("\n".join(subtitles))
 run("ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", "140",

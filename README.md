@@ -65,6 +65,16 @@ without human instructions, while recognizing when it is practice.
 
 ## Walk through the app
 
+### Watch the three-minute demo
+
+[![Watch Amapolas: problem, learning journey, and support during transactions](docs/poster.jpg)](docs/video.mp4)
+
+[Watch the demo](docs/video.mp4) ·
+
+Narrated in Spanish by Amapola's ElevenLabs voice, with both supplied
+physical-phone recordings. One minute for the problem, one for learning, and
+one for support during transactions.
+
 ### Collect a sale
 
 Enter an amount, generate a QR code, and wait for payment verification.
@@ -294,9 +304,9 @@ SPEC.md                       Original pilot specification (Spanish)
 
 ## The next chapter
 
-A [three-minute narration and recording plan](docs/video/README.md) is ready:
+A [three-minute demo and its narration](docs/video/README.md) are ready:
 one minute on the problem, one on the learning journey, and one on assistance
-during transactions. The final video edit awaits physical-phone recordings.
+during transactions, edited from physical-phone recordings.
 
 The next milestone is not another animation or token. It is a person completing
 a sale, understanding the result, and choosing what to do next without needing
