@@ -1,9 +1,17 @@
+import path from 'node:path';
 import { buildServer } from './server.js';
 
-try {
-  process.loadEnvFile?.();
-} catch {
-  // Optional backend/.env not present; continue with process.env defaults
+// Load the project root .env (where ElevenLabs onboarding stored the key) and any
+// backend-specific .env. Missing files are fine; process env defaults still apply.
+for (const envFile of [
+  path.resolve(process.cwd(), '../.env'),
+  path.resolve(process.cwd(), '.env'),
+]) {
+  try {
+    process.loadEnvFile?.(envFile);
+  } catch {
+    // Optional env file not present; continue.
+  }
 }
 
 async function main(): Promise<void> {

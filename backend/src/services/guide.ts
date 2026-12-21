@@ -5,6 +5,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
+import { isElevenLabsTtsConfigured, synthesizeElevenLabsSpanish } from './elevenLabsTts.js';
 import { z } from 'zod';
 import type { AppConfig } from '../config.js';
 import { AppError, type AppEnv } from '../types.js';
@@ -720,7 +721,20 @@ export async function synthesizeSpanishTts(
     return cached;
   }
 
-  // Primary: local persistent Qwen3-TTS VoiceDesign bf16 MLX server (Colombian Spanish voice)
+  // Primary: ElevenLabs multilingual voice (best naturalness) when the API key is configured.
+  if (isElevenLabsTtsConfigured()) {
+    try {
+      const audio = await synthesizeElevenLabsSpanish(cleanText);
+      if (audio.length > 0) {
+        setTtsCache(cacheKey, audio);
+        return audio;
+      }
+    } catch (err) {
+      console.warn('[tts] ElevenLabs unavailable, falling back to Qwen3-TTS:', err);
+    }
+  }
+
+  // Fallback 1: local persistent Qwen3-TTS VoiceDesign bf16 MLX server (Colombian Spanish voice)
   const qwenController = new AbortController();
   const qwenTimeout = setTimeout(() => qwenController.abort(), 30000);
   try {
@@ -745,7 +759,7 @@ export async function synthesizeSpanishTts(
     clearTimeout(qwenTimeout);
   }
 
-  // Fallback 1: Microsoft Edge Neural TTS (native Colombian Spanish voice)
+  // Fallback 2: Microsoft Edge Neural TTS (native Colombian Spanish voice)
   const edgeVoice = voice || DEFAULT_EDGE_VOICE;
   try {
     const tts = new MsEdgeTTS();
@@ -771,7 +785,7 @@ export async function synthesizeSpanishTts(
     console.error('[tts] msedge-tts failed, falling back to macOS say:', err);
   }
 
-  // Fallback 2: macOS `say -v Paulina` -> ffmpeg -> MP3
+  // Fallback 3: macOS `say -v Paulina` -> ffmpeg -> MP3
   const id = crypto.randomUUID();
   const aiffPath = path.join(os.tmpdir(), `tts-${id}.aiff`);
   const mp3Path = path.join(os.tmpdir(), `tts-${id}.mp3`);

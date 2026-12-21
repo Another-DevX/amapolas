@@ -12,6 +12,7 @@
     "tts:qwen": "${QWEN_TTS_PYTHON:-/Users/diasdelucha/workspace/videos/.venv/bin/python} scripts/qwen_tts_server.py"
   },
   "dependencies": {
+    "@elevenlabs/elevenlabs-js": "^2.85.0",
     "@fastify/cors": "^11.0.0",
     "@fastify/multipart": "^9.0.0",
     "@stellar/stellar-sdk": "^13.1.0",
