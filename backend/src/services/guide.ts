@@ -4,8 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
-import { isElevenLabsTtsConfigured, synthesizeElevenLabsSpanish } from './elevenLabsTts.js';
+import { getElevenLabsVoiceProfile, synthesizeElevenLabsSpanish } from './elevenLabsTts.js';
 import {
   clearPrerecordedGuideAudioCache,
   getPrerecordedGuideAudio,
@@ -18,8 +17,6 @@ const execFileAsync = promisify(execFile);
 
 const MAX_AUDIO_BYTES = 2 * 1024 * 1024; // ~2MB sanity cap for <=15s mobile clip
 const MAX_TTS_CACHE_ENTRIES = 80;
-const QWEN_TTS_URL = process.env.QWEN_TTS_URL || 'http://127.0.0.1:8765';
-const DEFAULT_EDGE_VOICE = 'es-CO-SalomeNeural';
 
 const WHISPER_HALLUCINATION_PHRASES = [
   'gracias por ver',
@@ -692,7 +689,7 @@ async function callFastExternalLlm(params: {
 
 function getTtsCacheKey(voice: string, text: string): string {
   const normalizedText = text.trim().replace(/\s+/g, ' ').toLowerCase();
-  return `${voice}:${normalizedText}`;
+  return `${JSON.stringify(getElevenLabsVoiceProfile())}:${voice}:${normalizedText}`;
 }
 
 function setTtsCache(key: string, audio: Buffer): void {
@@ -715,10 +712,7 @@ export function clearTtsCache(): void {
 export type TtsAudioSource =
   | 'prerecorded'
   | 'cache'
-  | 'elevenlabs'
-  | 'qwen'
-  | 'edge'
-  | 'say';
+  | 'elevenlabs';
 
 export interface SynthesizedTtsAudio {
   audio: Buffer;
@@ -727,7 +721,7 @@ export interface SynthesizedTtsAudio {
 
 export async function synthesizeSpanishTtsDetailed(
   text: string,
-  voice = DEFAULT_EDGE_VOICE,
+  voice = '',
 ): Promise<SynthesizedTtsAudio> {
   const cleanText = cleanTextForSpeech(text) || text.trim();
 
@@ -747,95 +741,16 @@ export async function synthesizeSpanishTtsDetailed(
     return { audio: cached, source: 'cache' };
   }
 
-  // Primary: ElevenLabs multilingual voice (best naturalness) when the API key is configured.
-  if (isElevenLabsTtsConfigured()) {
-    try {
-      const audio = await synthesizeElevenLabsSpanish(cleanText);
-      if (audio.length > 0) {
-        setTtsCache(cacheKey, audio);
-        return { audio, source: 'elevenlabs' };
-      }
-    } catch (err) {
-      console.warn('[tts] ElevenLabs unavailable, falling back to Qwen3-TTS:', err);
-    }
-  }
-
-  // Fallback 1: local persistent Qwen3-TTS VoiceDesign bf16 MLX server (Colombian Spanish voice)
-  const qwenController = new AbortController();
-  const qwenTimeout = setTimeout(() => qwenController.abort(), 30000);
-  try {
-    const res = await fetch(`${QWEN_TTS_URL}/tts`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: qwenController.signal,
-      body: JSON.stringify({ text: cleanText }),
-    });
-
-    if (res.ok) {
-      const audio = Buffer.from(await res.arrayBuffer());
-      if (audio.length > 0) {
-        setTtsCache(cacheKey, audio);
-        return { audio, source: 'qwen' };
-      }
-    }
-    console.warn('[tts] Qwen3-TTS returned non-OK or empty audio, falling back to msedge-tts:', res.status);
-  } catch (err) {
-    console.warn('[tts] Qwen3-TTS unavailable, falling back to msedge-tts:', err);
-  } finally {
-    clearTimeout(qwenTimeout);
-  }
-
-  // Fallback 2: Microsoft Edge Neural TTS (native Colombian Spanish voice)
-  const edgeVoice = voice || DEFAULT_EDGE_VOICE;
-  try {
-    const tts = new MsEdgeTTS();
-    await tts.setMetadata(edgeVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-    const { audioStream } = tts.toStream(cleanText);
-
-    const chunks: Buffer[] = [];
-    await new Promise<void>((resolve, reject) => {
-      audioStream.on('data', (chunk: Buffer | Uint8Array) => {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-      });
-      audioStream.on('end', () => resolve());
-      audioStream.on('error', (err: Error) => reject(err));
-    });
-
-    const mp3 = Buffer.concat(chunks);
-    if (mp3.length > 0) {
-      setTtsCache(cacheKey, mp3);
-      return { audio: mp3, source: 'edge' };
-    }
-    throw new Error('msedge-tts returned empty audio stream');
-  } catch (err) {
-    console.error('[tts] msedge-tts failed, falling back to macOS say:', err);
-  }
-
-  // Fallback 3: macOS `say -v Paulina` -> ffmpeg -> MP3
-  const id = crypto.randomUUID();
-  const aiffPath = path.join(os.tmpdir(), `tts-${id}.aiff`);
-  const mp3Path = path.join(os.tmpdir(), `tts-${id}.mp3`);
-
-  try {
-    await execFileAsync('say', ['-v', 'Paulina', '-o', aiffPath, cleanText], { timeout: 10000 });
-    await execFileAsync(
-      'ffmpeg',
-      ['-y', '-i', aiffPath, '-ac', '1', '-ar', '24000', '-b:a', '48k', mp3Path],
-      { timeout: 10000 },
-    );
-    const mp3 = await fs.readFile(mp3Path);
-    if (mp3.length > 0) {
-      setTtsCache(cacheKey, mp3);
-    }
-    return { audio: mp3, source: 'say' };
-  } finally {
-    await Promise.allSettled([fs.unlink(aiffPath), fs.unlink(mp3Path)]);
-  }
+  // Keep Amapola's identity consistent: never silently switch TTS providers.
+  // On failure the UI keeps the written response available.
+  const audio = await synthesizeElevenLabsSpanish(cleanText);
+  setTtsCache(cacheKey, audio);
+  return { audio, source: 'elevenlabs' };
 }
 
 export async function synthesizeSpanishTts(
   text: string,
-  voice = DEFAULT_EDGE_VOICE,
+  voice = '',
 ): Promise<Buffer> {
   const result = await synthesizeSpanishTtsDetailed(text, voice);
   return result.audio;

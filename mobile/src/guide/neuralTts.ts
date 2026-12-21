@@ -1,6 +1,5 @@
 import { AudioModule, createAudioPlayer, type AudioPlayer } from 'expo-audio';
 import { File, Paths } from 'expo-file-system';
-import * as Speech from 'expo-speech';
 import { getDefaultApiBaseUrl } from '../api/client';
 
 let activePlayer: AudioPlayer | null = null;
@@ -37,11 +36,6 @@ function cleanupActiveAudio(): void {
 export function stopNeuralTts(): void {
   currentGen += 1;
   cleanupActiveAudio();
-  try {
-    Speech.stop();
-  } catch {
-    // ignore
-  }
 }
 
 export interface SpeakNeuralTtsOptions {
@@ -57,7 +51,7 @@ export interface SpeakNeuralTtsOptions {
  * API for dynamic listen-mode replies (`GET /guide/tts`).
  * Downloads the complete audio file locally first via native `File.downloadFileAsync` before
  * playing so ExoPlayer plays smoothly from disk with zero HTTP/ADB streaming stutter.
- * If the network/server is unavailable, falls back to the device's local Spanish voice.
+ * If audio is unavailable, keep the written response without changing voices.
  */
 export async function speakWithNeuralTts(
   text: string,
@@ -81,27 +75,6 @@ export async function speakWithNeuralTts(
 
   options.onStart?.();
 
-  let fallbackUsed = false;
-  const speakWithSystemVoice = () => {
-    if (gen !== currentGen || fallbackUsed) {
-      return;
-    }
-    fallbackUsed = true;
-    cleanupActiveAudio();
-
-    try {
-      Speech.speak(trimmed, {
-        language: 'es-CO',
-        rate: 0.95,
-        onDone: () => notifyFinished(),
-        onStopped: () => notifyFinished(),
-        onError: () => notifyFinished(),
-      });
-    } catch {
-      notifyFinished();
-    }
-  };
-
   try {
     await AudioModule.setAudioModeAsync({
       allowsRecording: false,
@@ -113,8 +86,8 @@ export async function speakWithNeuralTts(
       return;
     }
 
-    const ttsUrl = `${baseUrl}/guide/tts?text=${encodeURIComponent(trimmed)}&voice=es-CO-SalomeNeural&v=${gen}`;
-    const destFile = new File(Paths.cache, `amapolas-tts-${Date.now()}-${gen}.wav`);
+    const ttsUrl = `${baseUrl}/guide/tts?text=${encodeURIComponent(trimmed)}&v=lina-1-${gen}`;
+    const destFile = new File(Paths.cache, `amapolas-tts-${Date.now()}-${gen}.mp3`);
 
     let playbackUri: string;
     try {
@@ -130,8 +103,11 @@ export async function speakWithNeuralTts(
       activeTempFile = downloaded;
       playbackUri = downloaded.uri;
     } catch (downloadErr) {
-      console.log('[neuralTts] audio download failed, using system voice:', downloadErr);
-      speakWithSystemVoice();
+      console.log('[neuralTts] ElevenLabs audio unavailable; keeping written response:', downloadErr);
+      if (gen === currentGen) {
+        cleanupActiveAudio();
+        notifyFinished();
+      }
       return;
     }
 
@@ -156,7 +132,8 @@ export async function speakWithNeuralTts(
       const statusWithError = status as { didJustFinish?: boolean; error?: unknown };
       if (statusWithError.error) {
         console.log('[neuralTts] playback status error:', statusWithError.error);
-        speakWithSystemVoice();
+        cleanupActiveAudio();
+        notifyFinished();
         return;
       }
 
@@ -169,6 +146,9 @@ export async function speakWithNeuralTts(
     player.play();
   } catch (err) {
     console.warn('[neuralTts]', err);
-    speakWithSystemVoice();
+    if (gen === currentGen) {
+      cleanupActiveAudio();
+      notifyFinished();
+    }
   }
 }

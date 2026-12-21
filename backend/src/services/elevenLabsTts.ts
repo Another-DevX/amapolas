@@ -1,8 +1,22 @@
 import { ElevenLabsClient } from '@elevenlabs/elevenlabs-js';
 
-// Warm, bright pre-made voice; speaks Spanish via the multilingual v4 model.
-const DEFAULT_ELEVENLABS_VOICE_ID = 'hpp4J3VqNfWAUOO0d1Us'; // Bella
+// Lina: native Colombian Spanish, warm conversational Paisa delivery.
+export const DEFAULT_ELEVENLABS_VOICE_ID = 'yfUfwZTRubVrsUZWqzwp';
 const DEFAULT_ELEVENLABS_MODEL_ID = 'eleven_v4';
+
+export function getElevenLabsVoiceProfile() {
+  return {
+    voice: process.env.ELEVENLABS_VOICE_ID?.trim() || DEFAULT_ELEVENLABS_VOICE_ID,
+    model: process.env.ELEVENLABS_MODEL_ID?.trim() || DEFAULT_ELEVENLABS_MODEL_ID,
+    settings: {
+      stability: 0.45,
+      similarityBoost: 0.75,
+      style: 0,
+      useSpeakerBoost: true,
+      speed: 0.96,
+    },
+  };
+}
 
 let cachedClient: ElevenLabsClient | null = null;
 let cachedKey: string | null = null;
@@ -29,21 +43,16 @@ export async function synthesizeElevenLabsSpanish(text: string): Promise<Buffer>
     throw new Error('ELEVENLABS_API_KEY no está configurada.');
   }
 
-  const voiceId = process.env.ELEVENLABS_VOICE_ID?.trim() || DEFAULT_ELEVENLABS_VOICE_ID;
-  const modelId = process.env.ELEVENLABS_MODEL_ID?.trim() || DEFAULT_ELEVENLABS_MODEL_ID;
+  const profile = getElevenLabsVoiceProfile();
 
   const audioStream = await client.textToSpeech.convert(
-    voiceId,
+    profile.voice,
     {
       text,
-      modelId,
+      modelId: profile.model,
       languageCode: 'es',
       outputFormat: 'mp3_44100_128',
-      voiceSettings: {
-        stability: 0.5,
-        similarityBoost: 0.78,
-        useSpeakerBoost: true,
-      },
+      voiceSettings: profile.settings,
     },
     { timeoutInSeconds: 25 },
   );

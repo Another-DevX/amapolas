@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { DEFAULT_ELEVENLABS_VOICE_ID } from '../src/services/elevenLabsTts.js';
 import { describe, expect, it } from 'vitest';
 import {
   clearTtsCache,
@@ -20,6 +21,7 @@ describe('pre-recorded default guide audio', () => {
 
     expect(manifest.engine).toBe('elevenlabs');
     expect(manifest.model).toBe('eleven_v4');
+    expect(manifest.voice).toBe(DEFAULT_ELEVENLABS_VOICE_ID);
     const entries = Object.entries(manifest.entries);
     // 16 quick-option replies + 6 offline screens + 1 clarification + 5 practice steps.
     expect(entries.length).toBeGreaterThanOrEqual(28);

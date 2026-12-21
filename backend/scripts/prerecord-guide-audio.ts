@@ -5,6 +5,7 @@ import {
   cleanTextForSpeech,
 } from '../src/services/guide.js';
 import {
+  getElevenLabsVoiceProfile,
   isElevenLabsTtsConfigured,
   synthesizeElevenLabsSpanish,
 } from '../src/services/elevenLabsTts.js';
@@ -91,9 +92,13 @@ async function main(): Promise<void> {
   const phrases = await loadDefaultPhrases();
   const dir = await resolveGuideAudioDir();
   const manifestPath = path.join(dir, 'manifest.json');
+  const profile = getElevenLabsVoiceProfile();
 
   if (checkOnly) {
     const manifest = await readExistingManifest(manifestPath);
+    if (manifest?.voice !== profile.voice || manifest?.model !== profile.model) {
+      throw new Error('El catálogo no corresponde a la voz activa. Ejecuta npm run tts:prerecord.');
+    }
     const missing: string[] = [];
     for (const phrase of phrases) {
       const key = normalizeGuideAudioKey(phrase);
@@ -123,6 +128,7 @@ async function main(): Promise<void> {
 
   await fs.mkdir(dir, { recursive: true });
   const existing = await readExistingManifest(manifestPath);
+  const profileChanged = existing?.voice !== profile.voice || existing?.model !== profile.model;
   const entries: Record<string, PrerecordedGuideAudioEntry> = {
     ...(existing?.entries ?? {}),
   };
@@ -132,7 +138,7 @@ async function main(): Promise<void> {
     const key = normalizeGuideAudioKey(phrase);
     const file = entries[key]?.file ?? guideAudioFileName(phrase);
     const exists = await fileExistsNonEmpty(path.join(dir, file));
-    if (!force && entries[key] && exists) {
+    if (!force && !profileChanged && entries[key] && exists) {
       continue;
     }
     pending.push({ key, text: phrase, file });
@@ -197,9 +203,8 @@ async function main(): Promise<void> {
   const manifest: PrerecordedGuideAudioManifest = {
     version: 1,
     engine: 'elevenlabs',
-    voice:
-      process.env.ELEVENLABS_VOICE_ID?.trim() || 'hpp4J3VqNfWAUOO0d1Us',
-    model: process.env.ELEVENLABS_MODEL_ID?.trim() || 'eleven_v4',
+    voice: profile.voice,
+    model: profile.model,
     entries: sortedEntries,
   };
 

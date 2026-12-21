@@ -23,7 +23,7 @@ export interface PracticeTourStep {
 /**
  * Pre-scripted, interactive 5-step guided practice journey across Amapolas.
  * Each step navigates to the live screen, highlights the exact control, narrates
- * smoothly via Qwen3-TTS, and offers clear interactive buttons.
+ * via pre-recorded ElevenLabs audio, and offers clear interactive buttons.
  */
 export const GUIDED_PRACTICE_PATH: PracticeTourStep[] = [
   {

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getElevenLabsVoiceProfile } from './elevenLabsTts.js';
 
 export interface PrerecordedGuideAudioEntry {
   text: string;
@@ -94,12 +95,17 @@ export async function getPrerecordedGuideAudio(
   normalizedText: string,
 ): Promise<Buffer | null> {
   const key = normalizeGuideAudioKey(normalizedText);
-  const cached = prerecordedAudioCache.get(key);
+  const profile = getElevenLabsVoiceProfile();
+  const manifest = await loadPrerecordedManifest();
+  if (manifest?.voice !== profile.voice || manifest?.model !== profile.model) {
+    return null;
+  }
+  const cacheKey = `${profile.voice}:${profile.model}:${key}`;
+  const cached = prerecordedAudioCache.get(cacheKey);
   if (cached) {
     return cached;
   }
 
-  const manifest = await loadPrerecordedManifest();
   const entry = manifest?.entries[key];
   if (!entry?.file) {
     return null;
@@ -111,7 +117,7 @@ export async function getPrerecordedGuideAudio(
     if (audio.length === 0) {
       return null;
     }
-    prerecordedAudioCache.set(key, audio);
+    prerecordedAudioCache.set(cacheKey, audio);
     return audio;
   } catch {
     return null;

@@ -26,7 +26,7 @@ const GuideTextSchema = z.object({
 
 const GuideTtsSchema = z.object({
   text: z.string().trim().min(1).max(600),
-  voice: z.string().trim().min(2).max(80).optional().default('es-CO-SalomeNeural'),
+  voice: z.string().trim().min(2).max(80).optional(),
 });
 
 function parseStringListField(raw: string): string[] | undefined {
