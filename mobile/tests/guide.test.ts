@@ -7,6 +7,7 @@ import {
 } from '../src/guide/localScripts';
 import { isForbiddenGuideTarget } from '../src/guide/safety';
 import { createShakeDetector } from '../src/guide/shakeDetector';
+import { shouldOfferGuideTransition } from '../src/guide/guideTransitions';
 import type { GuideScreenId } from '../src/guide/types';
 
 describe('isForbiddenGuideTarget', () => {
@@ -281,5 +282,26 @@ describe('createShakeDetector', () => {
     expect(detector.push({ x: 0.2, y: 0.3, z: 1.0 }, 0)).toBe(false);
     expect(detector.push({ x: 0.3, y: 0.4, z: 1.05 }, 100)).toBe(false);
     expect(detector.push({ x: 0.4, y: 0.5, z: 1.1 }, 200)).toBe(false);
+  });
+});
+
+describe('shouldOfferGuideTransition', () => {
+  const base = {
+    previousScreenId: 'home' as const,
+    nextScreenId: 'charge' as const,
+    hadActiveSignal: true,
+    inPracticeTour: false,
+    hasPendingNavPointer: false,
+  };
+
+  it('offers continue/stop after following a signal to another screen', () => {
+    expect(shouldOfferGuideTransition(base)).toBe(true);
+  });
+
+  it('does not fire without a signal, on the same screen, during practice or pending navigation', () => {
+    expect(shouldOfferGuideTransition({ ...base, hadActiveSignal: false })).toBe(false);
+    expect(shouldOfferGuideTransition({ ...base, nextScreenId: 'home' })).toBe(false);
+    expect(shouldOfferGuideTransition({ ...base, inPracticeTour: true })).toBe(false);
+    expect(shouldOfferGuideTransition({ ...base, hasPendingNavPointer: true })).toBe(false);
   });
 });

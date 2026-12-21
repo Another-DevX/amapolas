@@ -312,12 +312,14 @@ export const FlowerGuideProvider: React.FC<FlowerGuideProviderProps> = ({ childr
     const suggested = PRACTICE_SUGGESTED_REPLIES[checkpoint] ?? PRACTICE_SUGGESTED_REPLIES.home;
     dispatch({ type: 'CLOSE_GUIDE' });
     dispatch({ type: 'CLEAR_CONVERSATION', suggestedReplies: suggested });
-    setPracticeTour({
+    const nextTour: ActivePracticeTour = {
       checkpoint,
       stepIndex: startIdx,
       steps,
       returnEnv,
-    });
+    };
+    practiceTourRef.current = nextTour;
+    setPracticeTour(nextTour);
     const firstTarget = steps[startIdx]?.targetId ?? null;
     if (firstTarget && !isForbiddenGuideTarget(firstTarget)) {
       dispatch({ type: 'SET_POINTER', targetId: firstTarget });
@@ -326,43 +328,49 @@ export const FlowerGuideProvider: React.FC<FlowerGuideProviderProps> = ({ childr
     }
   }, []);
 
-  const nextPracticeStep = useCallback(() => {
-    setPracticeTour((prev) => {
-      if (!prev) return null;
-      const nextIdx = prev.stepIndex + 1;
-      if (nextIdx >= prev.steps.length) {
-        dispatch({ type: 'CLEAR_POINTER' });
-        return null;
-      }
-      const nextTarget = prev.steps[nextIdx]?.targetId ?? null;
-      if (nextTarget && !isForbiddenGuideTarget(nextTarget)) {
-        dispatch({ type: 'SET_POINTER', targetId: nextTarget });
-      } else {
-        dispatch({ type: 'CLEAR_POINTER' });
-      }
-      return { ...prev, stepIndex: nextIdx };
-    });
+  const movePracticeStep = useCallback((direction: 1 | -1) => {
+    const prev = practiceTourRef.current;
+    if (!prev) {
+      return;
+    }
+    const nextIdx = prev.stepIndex + direction;
+    if (nextIdx < 0) {
+      return;
+    }
+    if (nextIdx >= prev.steps.length) {
+      practiceTourRef.current = null;
+      setPracticeTour(null);
+      dispatch({ type: 'SET_HANDS_FREE', enabled: false });
+      dispatch({ type: 'CLEAR_POINTER' });
+      dispatch({ type: 'CLEAR_CONVERSATION' });
+      return;
+    }
+    const nextTarget = prev.steps[nextIdx]?.targetId ?? null;
+    if (nextTarget && !isForbiddenGuideTarget(nextTarget)) {
+      dispatch({ type: 'SET_POINTER', targetId: nextTarget });
+    } else {
+      dispatch({ type: 'CLEAR_POINTER' });
+    }
+    const nextTour = { ...prev, stepIndex: nextIdx };
+    practiceTourRef.current = nextTour;
+    setPracticeTour(nextTour);
   }, []);
+
+  const nextPracticeStep = useCallback(() => {
+    movePracticeStep(1);
+  }, [movePracticeStep]);
 
   const prevPracticeStep = useCallback(() => {
-    setPracticeTour((prev) => {
-      if (!prev) return null;
-      const prevIdx = Math.max(0, prev.stepIndex - 1);
-      const prevTarget = prev.steps[prevIdx]?.targetId ?? null;
-      if (prevTarget && !isForbiddenGuideTarget(prevTarget)) {
-        dispatch({ type: 'SET_POINTER', targetId: prevTarget });
-      } else {
-        dispatch({ type: 'CLEAR_POINTER' });
-      }
-      return { ...prev, stepIndex: prevIdx };
-    });
-  }, []);
+    movePracticeStep(-1);
+  }, [movePracticeStep]);
 
   const exitPracticeTour = useCallback(() => {
+    practiceTourRef.current = null;
     setPracticeTour(null);
     dispatch({ type: 'SET_HANDS_FREE', enabled: false });
     dispatch({ type: 'CLEAR_POINTER' });
     dispatch({ type: 'CLEAR_CONVERSATION' });
+    dispatch({ type: 'SET_SPEAKING', speaking: false });
   }, []);
 
   const nextRequestId = useCallback(() => {

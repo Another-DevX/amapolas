@@ -129,7 +129,7 @@ export async function speakWithNeuralTts(
       activeTempFile = downloaded;
       playbackUri = downloaded.uri;
     } catch (downloadErr) {
-      console.warn('[neuralTts] audio download failed, using system voice:', downloadErr);
+      console.log('[neuralTts] audio download failed, using system voice:', downloadErr);
       speakWithSystemVoice();
       return;
     }
@@ -154,7 +154,7 @@ export async function speakWithNeuralTts(
 
       const statusWithError = status as { didJustFinish?: boolean; error?: unknown };
       if (statusWithError.error) {
-        console.warn('[neuralTts] playback status error:', statusWithError.error);
+        console.log('[neuralTts] playback status error:', statusWithError.error);
         speakWithSystemVoice();
         return;
       }

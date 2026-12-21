@@ -47,7 +47,8 @@ import {
 import { PoppyIcon } from './PoppyIcon';
 import { screenIdToCheckpoint } from './practiceTours';
 import { isForbiddenGuideTarget } from './safety';
-import type { NormalizedGuideReply, PendingFill, TargetRect } from './types';
+import { shouldOfferGuideTransition } from './guideTransitions';
+import type { GuideScreenId, NormalizedGuideReply, PendingFill, TargetRect } from './types';
 
 const MAX_RECORDING_MS = 15_000;
 const HANDS_FREE_RECORDING_MS = 6_500;
@@ -197,6 +198,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
   const [isEditingFill, setIsEditingFill] = useState(false);
   const [editFillDraft, setEditFillDraft] = useState('');
   const [floatingTip, setFloatingTip] = useState<string | null>(null);
+  const [showTransitionPrompt, setShowTransitionPrompt] = useState(false);
   const [voiceErrorNote, setVoiceErrorNote] = useState<string | null>(null);
   const [recordCountdownSec, setRecordCountdownSec] = useState<number | null>(null);
 
@@ -211,6 +213,10 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
   const startRecordingRef = useRef<() => Promise<void>>(async () => {});
   const handsFreeRef = useRef(state.handsFreeMode);
   const practiceTourRef = useRef(practiceTour);
+  const prevScreenRef = useRef<{ screenId: GuideScreenId; hadSignal: boolean }>({
+    screenId: state.screenId,
+    hadSignal: false,
+  });
 
   useEffect(() => {
     handsFreeRef.current = state.handsFreeMode;
@@ -295,6 +301,30 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
     dispatch({ type: 'SET_SPEAKING', speaking: false });
   }, [dispatch]);
 
+  // Clear every transient piece of UI/async work so leaving a step or a screen
+  // never leaves a finished-looking instruction or stale bubble behind.
+  const clearTransientGuideUi = useCallback(() => {
+    if (recordTimerRef.current) {
+      clearTimeout(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    if (countdownIntervalRef.current) {
+      clearInterval(countdownIntervalRef.current);
+      countdownIntervalRef.current = null;
+    }
+    if (autoListenTimerRef.current) {
+      clearTimeout(autoListenTimerRef.current);
+      autoListenTimerRef.current = null;
+    }
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    pendingNavPointerRef.current = null;
+    setRecordCountdownSec(null);
+    setVoiceErrorNote(null);
+    setFloatingTip(null);
+    setShowTransitionPrompt(false);
+  }, []);
+
   // Speak each guided-practice step once.
   useEffect(() => {
     if (!practiceTour) {
@@ -375,6 +405,69 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
     dispatch({ type: 'SET_POINTER', targetId: pending });
   }, [dispatch, state.allowedTargets, state.isOpen, state.screenId]);
 
+  // Keep the sheet in control when it opens (e.g. shake-to-open).
+  useEffect(() => {
+    if (state.isOpen && showTransitionPrompt) {
+      setShowTransitionPrompt(false);
+    }
+  }, [showTransitionPrompt, state.isOpen]);
+
+  // When the user follows a highlighted signal and the screen changes, the old
+  // instruction is done. Clear it and offer "Continuar" or "Parar aquí".
+  useEffect(() => {
+    const nextHadSignal =
+      !practiceTour && Boolean(floatingTip || state.activePointerTargetId);
+    const prev = prevScreenRef.current;
+    if (prev.screenId === state.screenId) {
+      prevScreenRef.current = { screenId: state.screenId, hadSignal: nextHadSignal };
+      return;
+    }
+    const hadActiveSignal = prev.hadSignal;
+    prevScreenRef.current = { screenId: state.screenId, hadSignal: false };
+
+    if (
+      !shouldOfferGuideTransition({
+        previousScreenId: prev.screenId,
+        nextScreenId: state.screenId,
+        hadActiveSignal,
+        inPracticeTour: Boolean(practiceTour),
+        hasPendingNavPointer: Boolean(pendingNavPointerRef.current),
+      })
+    ) {
+      return;
+    }
+
+    stopSpeech();
+    clearTransientGuideUi();
+    dispatch({ type: 'CLEAR_POINTER' });
+    dispatch({ type: 'CLEAR_CONVERSATION' });
+    setShowTransitionPrompt(true);
+  }, [
+    clearTransientGuideUi,
+    dispatch,
+    floatingTip,
+    practiceTour,
+    state.activePointerTargetId,
+    state.screenId,
+    stopSpeech,
+  ]);
+
+  const handleContinueAfterTransition = useCallback(() => {
+    hapticLight();
+    setShowTransitionPrompt(false);
+    dispatch({ type: 'CLEAR_CONVERSATION' });
+    dispatch({ type: 'OPEN_GUIDE' });
+  }, [dispatch]);
+
+  const handleStopAfterTransition = useCallback(() => {
+    hapticLight();
+    stopSpeech();
+    clearTransientGuideUi();
+    dispatch({ type: 'CLEAR_POINTER' });
+    dispatch({ type: 'CLOSE_GUIDE' });
+    dispatch({ type: 'CLEAR_CONVERSATION' });
+  }, [clearTransientGuideUi, dispatch, stopSpeech]);
+
   const handleNormalizedReply = useCallback(
     (requestId: number, reply: NormalizedGuideReply) => {
       let pendingFill: PendingFill | null = null;
@@ -422,6 +515,8 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
         if (!practiceTourRef.current) {
           if (!pendingFill) {
             setFloatingTip(reply.responseText);
+            setShowTransitionPrompt(false);
+            prevScreenRef.current = { ...prevScreenRef.current, hadSignal: true };
             dispatch({ type: 'CLOSE_GUIDE' });
           }
         }
@@ -447,6 +542,8 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
       });
       if (option.targetId && !isForbiddenGuideTarget(option.targetId)) {
         setFloatingTip(option.responseText);
+        setShowTransitionPrompt(false);
+        prevScreenRef.current = { ...prevScreenRef.current, hadSignal: true };
         dispatch({ type: 'CLOSE_GUIDE' });
       }
       speakText(option.responseText);
@@ -801,6 +898,11 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
             hapticLight();
             stopSpeech();
             void cancelRecording();
+            clearTransientGuideUi();
+            prevScreenRef.current = {
+              screenId: prevScreenRef.current.screenId,
+              hadSignal: false,
+            };
             const returnEnv = practiceTour.returnEnv;
             exitPracticeTour();
             router.replace('/(app)');
@@ -825,7 +927,11 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
             hapticLight();
             stopSpeech();
             void cancelRecording();
-            setFloatingTip(null);
+            clearTransientGuideUi();
+            prevScreenRef.current = {
+              screenId: prevScreenRef.current.screenId,
+              hadSignal: false,
+            };
             const prevRoute =
               practiceTour.steps[Math.max(0, practiceTour.stepIndex - 1)]?.route;
             exitPracticeTour();
@@ -1015,6 +1121,61 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
             </View>
           );
         })()
+      ) : null}
+
+      {/* Post-navigation choice: continue with Amapola or stop cleanly here */}
+      {!state.isOpen && !practiceTour && showTransitionPrompt ? (
+        <View
+          style={[
+            styles.transitionCard,
+            {
+              bottom: bottomOffset + 104,
+              backgroundColor: palette.soft,
+              borderColor: palette.line,
+            },
+          ]}
+        >
+          <Text
+            style={[styles.transitionTitle, { color: palette.ink }]}
+            maxFontSizeMultiplier={2}
+          >
+            ¿Seguimos con Amapola?
+          </Text>
+          <View style={styles.transitionActions}>
+            <Pressable
+              onPress={handleContinueAfterTransition}
+              style={[styles.transitionBtn, { backgroundColor: palette.cta }]}
+              accessibilityRole="button"
+              accessibilityLabel="Continuar con la guía Amapola"
+              testID="guide-transition-continue"
+            >
+              <Text
+                style={[styles.transitionBtnText, { color: '#ffffff' }]}
+                maxFontSizeMultiplier={2}
+              >
+                Continuar
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={handleStopAfterTransition}
+              style={[
+                styles.transitionBtn,
+                styles.transitionBtnGhost,
+                { backgroundColor: palette.bg, borderColor: palette.line },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Parar aquí y ocultar a Amapola"
+              testID="guide-transition-stop"
+            >
+              <Text
+                style={[styles.transitionBtnText, { color: palette.ink }]}
+                maxFontSizeMultiplier={2}
+              >
+                Parar aquí
+              </Text>
+            </Pressable>
+          </View>
+        </View>
       ) : null}
 
       {/* Floating guide speech bubble matching ui.cjs `guide()` */}
@@ -1215,6 +1376,12 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
                 onPress={() => {
                   void (async () => {
                     const returnEnv = env;
+                    stopSpeech();
+                    clearTransientGuideUi();
+                    prevScreenRef.current = {
+                      screenId: prevScreenRef.current.screenId,
+                      hadSignal: false,
+                    };
                     if (env !== 'practica') {
                       await onSwitchEnv?.('practica');
                     }
@@ -1386,6 +1553,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
           <Pressable
             onPress={() => {
               setFloatingTip(null);
+              setShowTransitionPrompt(false);
               dispatch({ type: 'TOGGLE_GUIDE' });
             }}
             accessibilityRole="button"
@@ -1776,5 +1944,46 @@ const styles = StyleSheet.create({
   },
   focusBlocker: {
     position: 'absolute',
+  },
+  transitionCard: {
+    position: 'absolute',
+    left: 20,
+    right: 20,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 10,
+    elevation: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.14,
+    shadowRadius: 10,
+  },
+  transitionTitle: {
+    fontFamily: FONTS.sans,
+    fontSize: 18,
+    textAlign: 'center',
+  },
+  transitionActions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  transitionBtn: {
+    flex: 1,
+    minHeight: 52,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  transitionBtnGhost: {
+    borderWidth: 1.5,
+  },
+  transitionBtnText: {
+    fontFamily: FONTS.serifBold,
+    fontSize: 19,
+    textAlign: 'center',
   },
 });
