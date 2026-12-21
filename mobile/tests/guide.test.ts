@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { normalizeGuidePayload } from '../src/guide/guideApi';
 import { guideReducer, initialGuideState } from '../src/guide/guideReducer';
 import {
+  getDefaultGuidePhrases,
   getLocalQuickOptions,
   getOfflineFallbackAnswer,
+  LOCAL_QUICK_OPTIONS,
 } from '../src/guide/localScripts';
+import { getPracticeTourPhrases, GUIDED_PRACTICE_PATH } from '../src/guide/practiceTours';
 import { isForbiddenGuideTarget } from '../src/guide/safety';
 import { createShakeDetector } from '../src/guide/shakeDetector';
 import { shouldOfferGuideTransition } from '../src/guide/guideTransitions';
@@ -244,6 +247,23 @@ describe('localScripts', () => {
     const ambiguous = getOfflineFallbackAnswer('charge', 'ponle quince mil');
     expect(ambiguous.source).toBe('local_fallback');
     expect(ambiguous.clarificationPrompt).toBeTruthy();
+  });
+
+  it('exposes every static quick, practice and fallback phrase for pre-recording', () => {
+    const quickReplies = Object.values(LOCAL_QUICK_OPTIONS)
+      .flat()
+      .map((option) => option.responseText);
+    const phrases = getDefaultGuidePhrases();
+    for (const reply of quickReplies) {
+      expect(phrases).toContain(reply);
+    }
+    expect(phrases.length).toBeGreaterThanOrEqual(23);
+
+    const practicePhrases = getPracticeTourPhrases();
+    expect(GUIDED_PRACTICE_PATH).toHaveLength(5);
+    expect(practicePhrases).toEqual(
+      GUIDED_PRACTICE_PATH.map((step) => step.spokenText),
+    );
   });
 
   it('normalizes backend actions array (highlight + fill)', () => {

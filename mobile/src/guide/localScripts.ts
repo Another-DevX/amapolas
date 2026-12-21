@@ -152,7 +152,7 @@ export function getLocalQuickOptions(screenId: GuideScreenId): LocalQuickOption[
   return options.slice(0, 3);
 }
 
-const SCREEN_FALLBACK_TEXT: Record<GuideScreenId, string> = {
+export const SCREEN_FALLBACK_TEXT: Record<GuideScreenId, string> = {
   home: 'Estoy sin conexión con el asistente, pero puedes usar los botones de Inicio o elegir una opción rápida arriba.',
   charge:
     'Estoy sin conexión con el asistente. Puedes escribir el monto y la referencia manualmente en los campos de Cobrar.',
@@ -164,6 +164,28 @@ const SCREEN_FALLBACK_TEXT: Record<GuideScreenId, string> = {
   cash: 'Estoy sin conexión con el asistente. Recuerda que esta vista de efectivo es solo una simulación de práctica.',
 };
 
+export const AMBIGUOUS_AMOUNT_REPLY =
+  'Escuché un monto en palabras y quiero evitar errores. ¿Me confirmas el número exacto en pesos?';
+
+/**
+ * Every static phrase the guide can speak without calling the assistant API.
+ * Used by the backend pre-recording script so default guide audio is always
+ * served from pre-generated ElevenLabs files instead of synthesized on demand.
+ */
+export function getDefaultGuidePhrases(): string[] {
+  const phrases = new Set<string>();
+  for (const options of Object.values(LOCAL_QUICK_OPTIONS)) {
+    for (const option of options) {
+      phrases.add(option.responseText);
+    }
+  }
+  for (const text of Object.values(SCREEN_FALLBACK_TEXT)) {
+    phrases.add(text);
+  }
+  phrases.add(AMBIGUOUS_AMOUNT_REPLY);
+  return [...phrases];
+}
+
 export function getOfflineFallbackAnswer(
   screenId: GuideScreenId,
   question: string,
@@ -173,8 +195,7 @@ export function getOfflineFallbackAnswer(
   // Ask for clarification on ambiguous amounts or homonyms (SPEC.md)
   if (/\b(quince|veinte|cien|mil)\b/.test(q) && !/\d/.test(q)) {
     return {
-      responseText:
-        'Escuché un monto en palabras y quiero evitar errores. ¿Me confirmas el número exacto en pesos?',
+      responseText: AMBIGUOUS_AMOUNT_REPLY,
       transcript: question.trim() || null,
       pointerTargetId: null,
       suggestedFill: null,

@@ -4,7 +4,7 @@ import type { AppConfig } from '../config.js';
 import {
   askGuide,
   GuideHistoryTurnSchema,
-  synthesizeSpanishTts,
+  synthesizeSpanishTtsDetailed,
   transcribeAudioBuffer,
   type GuideHistoryTurn,
 } from '../services/guide.js';
@@ -217,11 +217,15 @@ export function registerGuideRoutes(app: FastifyInstance, config: AppConfig): vo
       });
     }
 
-    const audioBuffer = await synthesizeSpanishTts(parsed.data.text, parsed.data.voice);
+    const { audio: audioBuffer, source } = await synthesizeSpanishTtsDetailed(
+      parsed.data.text,
+      parsed.data.voice,
+    );
     const isWav = audioBuffer.subarray(0, 4).toString('ascii') === 'RIFF';
     return reply
       .header('Content-Type', isWav ? 'audio/wav' : 'audio/mpeg')
       .header('Content-Length', String(audioBuffer.byteLength))
+      .header('X-Amapolas-TTS-Source', source)
       .header('Cache-Control', 'public, max-age=3600')
       .send(audioBuffer);
   });
@@ -234,11 +238,15 @@ export function registerGuideRoutes(app: FastifyInstance, config: AppConfig): vo
       });
     }
 
-    const audioBuffer = await synthesizeSpanishTts(parsed.data.text, parsed.data.voice);
+    const { audio: audioBuffer, source } = await synthesizeSpanishTtsDetailed(
+      parsed.data.text,
+      parsed.data.voice,
+    );
     const isWav = audioBuffer.subarray(0, 4).toString('ascii') === 'RIFF';
     return reply
       .header('Content-Type', isWav ? 'audio/wav' : 'audio/mpeg')
       .header('Content-Length', String(audioBuffer.byteLength))
+      .header('X-Amapolas-TTS-Source', source)
       .header('Cache-Control', 'no-store')
       .send(audioBuffer);
   });

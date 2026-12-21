@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "engine": "elevenlabs",
+  "voice": "hpp4J3VqNfWAUOO0d1Us",
+  "model": "eleven_v4",
+  "entries": {
+    "aquí revisas cada venta y recibo. ya puedes usar amapolas con tranquilidad.": {
+      "text": "Aquí revisas cada venta y recibo. Ya puedes usar Amapolas con tranquilidad.",
+      "file": "d4e2a1523e9e04498d8e.mp3",
+      "engine": "elevenlabs",
+      "bytes": 81545
+    },
+    "aquí ves tu plata disponible. vamos a practicar cómo cobrar una venta.": {
+      "text": "Aquí ves tu plata disponible. Vamos a practicar cómo cobrar una venta.",
+      "file": "e3ee753671d497129be1.mp3",
+      "engine": "elevenlabs",
+      "bytes": 75275
+    },
+    "aquí ves tus cobros, envíos y apartados ordenados del más reciente al más antiguo.": {
+      "text": "Aquí ves tus cobros, envíos y apartados ordenados del más reciente al más antiguo.",
+      "file": "00349c8b05192d8f870e.mp3",
+      "engine": "elevenlabs",
+      "bytes": 93247
+    },
+    "busca la venta y verifica el valor. una foto no confirma el pago.": {
+      "text": "Busca la venta y verifica el valor. Una foto no confirma el pago.",
+      "file": "c842a1200c3b81165f48.mp3",
+      "engine": "elevenlabs",
+      "bytes": 76529
+    },
+    "con apartados guardas plata para materiales sin sacarla de tu cuenta.": {
+      "text": "Con Apartados guardas plata para materiales sin sacarla de tu cuenta.",
+      "file": "dd9164bea04779798d55.mp3",
+      "engine": "elevenlabs",
+      "bytes": 72767
+    },
+    "el cliente lo escanea para ver cuánto debe pagar y a quién.": {
+      "text": "El cliente lo escanea para ver cuánto debe pagar y a quién.",
+      "file": "9389c534c29c0480c69c.mp3",
+      "engine": "elevenlabs",
+      "bytes": 63990
+    },
+    "el proveedor cobra este valor. revisa el total antes de seguir.": {
+      "text": "El proveedor cobra este valor. Revisa el total antes de seguir.",
+      "file": "bb2d0c23974582b0288c.mp3",
+      "engine": "elevenlabs",
+      "bytes": 70260
+    },
+    "elige un apartado y escribe cuánto quieres guardar. tu plata sigue en tu cuenta.": {
+      "text": "Elige un apartado y escribe cuánto quieres guardar. Tu plata sigue en tu cuenta.",
+      "file": "303701d46597b5e53682.mp3",
+      "engine": "elevenlabs",
+      "bytes": 84470
+    },
+    "en apartados puedes guardar plata para materiales.": {
+      "text": "En Apartados puedes guardar plata para materiales.",
+      "file": "5ac197b043358ec421c6.mp3",
+      "engine": "elevenlabs",
+      "bytes": 51034
+    },
+    "en cobrar escribes el valor, como quince mil pesos, y generas tu código qr.": {
+      "text": "En Cobrar escribes el valor, como quince mil pesos, y generas tu código QR.",
+      "file": "00c35a796a628fd56ae9.mp3",
+      "engine": "elevenlabs",
+      "bytes": 90740
+    },
+    "en enviar eliges el contacto y siempre revisas el resumen antes de confirmar.": {
+      "text": "En Enviar eliges el contacto y siempre revisas el resumen antes de confirmar.",
+      "file": "3dc53e99a422801bbc5c.mp3",
+      "engine": "elevenlabs",
+      "bytes": 81545
+    },
+    "en esta simulación cada amap equivale a un peso. revisa siempre el total antes de continuar.": {
+      "text": "En esta simulación cada AMAP equivale a un peso. Revisa siempre el total antes de continuar.",
+      "file": "2325df288abb8bed7a5f.mp3",
+      "engine": "elevenlabs",
+      "bytes": 107458
+    },
+    "es tu saldo menos lo que guardaste en apartados.": {
+      "text": "Es tu saldo menos lo que guardaste en apartados.",
+      "file": "eda42ecf363db00a1f23.mp3",
+      "engine": "elevenlabs",
+      "bytes": 53541
+    },
+    "escuché un monto en palabras y quiero evitar errores. ¿me confirmas el número exacto en pesos?": {
+      "text": "Escuché un monto en palabras y quiero evitar errores. ¿Me confirmas el número exacto en pesos?",
+      "file": "7d5b96ec99a087e798da.mp3",
+      "engine": "elevenlabs",
+      "bytes": 98263
+    },
+    "estoy sin conexión con el asistente, pero puedes usar los botones de inicio o elegir una opción rápida arriba.": {
+      "text": "Estoy sin conexión con el asistente, pero puedes usar los botones de Inicio o elegir una opción rápida arriba.",
+      "file": "c2536c5c1ada7f8d27bd.mp3",
+      "engine": "elevenlabs",
+      "bytes": 109966
+    },
+    "estoy sin conexión con el asistente. aquí puedes revisar tus cobros, envíos y apartados anteriores.": {
+      "text": "Estoy sin conexión con el asistente. Aquí puedes revisar tus cobros, envíos y apartados anteriores.",
+      "file": "4c2f6d9dda68f203e02f.mp3",
+      "engine": "elevenlabs",
+      "bytes": 107458
+    },
+    "estoy sin conexión con el asistente. puedes escribir el monto y la referencia manualmente en los campos de cobrar.": {
+      "text": "Estoy sin conexión con el asistente. Puedes escribir el monto y la referencia manualmente en los campos de Cobrar.",
+      "file": "27764b31fc92288eda6d.mp3",
+      "engine": "elevenlabs",
+      "bytes": 114981
+    },
+    "estoy sin conexión con el asistente. puedes escribir el nombre y monto del apartado manualmente.": {
+      "text": "Estoy sin conexión con el asistente. Puedes escribir el nombre y monto del apartado manualmente.",
+      "file": "43e4ee19fe6ba3b4218f.mp3",
+      "engine": "elevenlabs",
+      "bytes": 98263
+    },
+    "estoy sin conexión con el asistente. puedes llenar destinatario, monto y mensaje manualmente, y revisar todo con calma.": {
+      "text": "Estoy sin conexión con el asistente. Puedes llenar destinatario, monto y mensaje manualmente, y revisar todo con calma.",
+      "file": "715e87da76e2b91fcb60.mp3",
+      "engine": "elevenlabs",
+      "bytes": 135461
+    },
+    "estoy sin conexión con el asistente. recuerda que esta vista de efectivo es solo una simulación de práctica.": {
+      "text": "Estoy sin conexión con el asistente. Recuerda que esta vista de efectivo es solo una simulación de práctica.",
+      "file": "797ac786cd8a4fd42ccd.mp3",
+      "engine": "elevenlabs",
+      "bytes": 108712
+    },
+    "puedes dictar o escribir a quién envías y el valor. podrás revisar cada dato.": {
+      "text": "Puedes dictar o escribir a quién envías y el valor. Podrás revisar cada dato.",
+      "file": "028a93777840d48f3a61.mp3",
+      "engine": "elevenlabs",
+      "bytes": 86978
+    },
+    "revisa el nombre y el código. puedes volver y corregirlos.": {
+      "text": "Revisa el nombre y el código. Puedes volver y corregirlos.",
+      "file": "4c0db9745a07970c98aa.mp3",
+      "engine": "elevenlabs",
+      "bytes": 65244
+    },
+    "revisa en tu cuenta antes de entregar el pedido.": {
+      "text": "Revisa en tu cuenta antes de entregar el pedido.",
+      "file": "34f9213bf2cfb3f7948a.mp3",
+      "engine": "elevenlabs",
+      "bytes": 48526
+    },
+    "si ves práctica arriba, todos los montos y recibos son de ejemplo.": {
+      "text": "Si ves PRÁCTICA arriba, todos los montos y recibos son de ejemplo.",
+      "file": "34c999ed6c824b27c77b.mp3",
+      "engine": "elevenlabs",
+      "bytes": 67752
+    },
+    "toca cobrar para elegir el valor de la venta.": {
+      "text": "Toca Cobrar para elegir el valor de la venta.",
+      "file": "ee1dc8bb29a72a3440c9.mp3",
+      "engine": "elevenlabs",
+      "bytes": 48526
+    },
+    "toca corregir antes de enviar y comprueba el nuevo total.": {
+      "text": "Toca Corregir antes de enviar y comprueba el nuevo total.",
+      "file": "5768c88d879d11518fcb.mp3",
+      "engine": "elevenlabs",
+      "bytes": 62318
+    },
+    "tu disponible es tu saldo menos lo que guardaste en apartados.": {
+      "text": "Tu disponible es tu saldo menos lo que guardaste en apartados.",
+      "file": "524e999987f038358d65.mp3",
+      "engine": "elevenlabs",
+      "bytes": 69006
+    },
+    "usa los filtros arriba para ver solo entradas, salidas, apartados o efectivo.": {
+      "text": "Usa los filtros arriba para ver solo entradas, salidas, apartados o efectivo.",
+      "file": "7c986e672e15aec9dc05.mp3",
+      "engine": "elevenlabs",
+      "bytes": 89486
+    }
+  }
+}

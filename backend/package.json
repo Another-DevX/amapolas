@@ -9,6 +9,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "operator:pay": "tsx scripts/operator-pay.ts",
+    "tts:prerecord": "tsx scripts/prerecord-guide-audio.ts",
+    "tts:prerecord:check": "tsx scripts/prerecord-guide-audio.ts --check",
     "tts:qwen": "${QWEN_TTS_PYTHON:-/Users/diasdelucha/workspace/videos/.venv/bin/python} scripts/qwen_tts_server.py"
   },
   "dependencies": {

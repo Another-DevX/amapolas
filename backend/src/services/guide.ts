@@ -6,6 +6,10 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import { isElevenLabsTtsConfigured, synthesizeElevenLabsSpanish } from './elevenLabsTts.js';
+import {
+  clearPrerecordedGuideAudioCache,
+  getPrerecordedGuideAudio,
+} from './prerecordedGuideAudio.js';
 import { z } from 'zod';
 import type { AppConfig } from '../config.js';
 import { AppError, type AppEnv } from '../types.js';
@@ -705,20 +709,42 @@ function setTtsCache(key: string, audio: Buffer): void {
 
 export function clearTtsCache(): void {
   ttsCache.clear();
+  clearPrerecordedGuideAudioCache();
 }
 
-export async function synthesizeSpanishTts(
+export type TtsAudioSource =
+  | 'prerecorded'
+  | 'cache'
+  | 'elevenlabs'
+  | 'qwen'
+  | 'edge'
+  | 'say';
+
+export interface SynthesizedTtsAudio {
+  audio: Buffer;
+  source: TtsAudioSource;
+}
+
+export async function synthesizeSpanishTtsDetailed(
   text: string,
   voice = DEFAULT_EDGE_VOICE,
-): Promise<Buffer> {
+): Promise<SynthesizedTtsAudio> {
   const cleanText = cleanTextForSpeech(text) || text.trim();
+
+  // Default guide phrases are pre-generated with ElevenLabs and served from
+  // local committed assets. Only dynamic/listen-mode replies hit the API.
+  const prerecorded = await getPrerecordedGuideAudio(cleanText);
+  if (prerecorded) {
+    return { audio: prerecorded, source: 'prerecorded' };
+  }
+
   const cacheKey = getTtsCacheKey(voice, cleanText);
   const cached = ttsCache.get(cacheKey);
   if (cached) {
     // Refresh LRU recency
     ttsCache.delete(cacheKey);
     ttsCache.set(cacheKey, cached);
-    return cached;
+    return { audio: cached, source: 'cache' };
   }
 
   // Primary: ElevenLabs multilingual voice (best naturalness) when the API key is configured.
@@ -727,7 +753,7 @@ export async function synthesizeSpanishTts(
       const audio = await synthesizeElevenLabsSpanish(cleanText);
       if (audio.length > 0) {
         setTtsCache(cacheKey, audio);
-        return audio;
+        return { audio, source: 'elevenlabs' };
       }
     } catch (err) {
       console.warn('[tts] ElevenLabs unavailable, falling back to Qwen3-TTS:', err);
@@ -749,7 +775,7 @@ export async function synthesizeSpanishTts(
       const audio = Buffer.from(await res.arrayBuffer());
       if (audio.length > 0) {
         setTtsCache(cacheKey, audio);
-        return audio;
+        return { audio, source: 'qwen' };
       }
     }
     console.warn('[tts] Qwen3-TTS returned non-OK or empty audio, falling back to msedge-tts:', res.status);
@@ -778,7 +804,7 @@ export async function synthesizeSpanishTts(
     const mp3 = Buffer.concat(chunks);
     if (mp3.length > 0) {
       setTtsCache(cacheKey, mp3);
-      return mp3;
+      return { audio: mp3, source: 'edge' };
     }
     throw new Error('msedge-tts returned empty audio stream');
   } catch (err) {
@@ -801,8 +827,16 @@ export async function synthesizeSpanishTts(
     if (mp3.length > 0) {
       setTtsCache(cacheKey, mp3);
     }
-    return mp3;
+    return { audio: mp3, source: 'say' };
   } finally {
     await Promise.allSettled([fs.unlink(aiffPath), fs.unlink(mp3Path)]);
   }
+}
+
+export async function synthesizeSpanishTts(
+  text: string,
+  voice = DEFAULT_EDGE_VOICE,
+): Promise<Buffer> {
+  const result = await synthesizeSpanishTtsDetailed(text, voice);
+  return result.audio;
 }

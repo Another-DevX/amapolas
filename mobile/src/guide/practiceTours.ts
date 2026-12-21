@@ -69,6 +69,11 @@ export const GUIDED_PRACTICE_PATH: PracticeTourStep[] = [
   },
 ];
 
+/** Static spoken lines for the default guided practice tour. */
+export function getPracticeTourPhrases(): string[] {
+  return GUIDED_PRACTICE_PATH.map((step) => step.spokenText);
+}
+
 export const PRACTICE_TOURS: Record<PracticeCheckpoint, PracticeTourStep[]> = {
   home: GUIDED_PRACTICE_PATH,
   charge: GUIDED_PRACTICE_PATH,

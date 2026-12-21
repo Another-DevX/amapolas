@@ -52,8 +52,9 @@ export interface SpeakNeuralTtsOptions {
 }
 
 /**
- * Speaks Colombian Spanish text using the backend Qwen3-TTS VoiceDesign bf16 endpoint
- * (`GET /guide/tts`, with `es-CO-SalomeNeural` fallback on the backend).
+ * Speaks Colombian Spanish text through the backend guide TTS endpoint:
+ * pre-recorded ElevenLabs files for default guide phrases and the ElevenLabs
+ * API for dynamic listen-mode replies (`GET /guide/tts`).
  * Downloads the complete audio file locally first via native `File.downloadFileAsync` before
  * playing so ExoPlayer plays smoothly from disk with zero HTTP/ADB streaming stutter.
  * If the network/server is unavailable, falls back to the device's local Spanish voice.
