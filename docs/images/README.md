@@ -17,6 +17,8 @@ La barra del sistema usa la hora de demostración 9:41.
 | Apartados | `15-apartados.png` |
 | Movimientos | `17-movimientos.png` |
 | Entrada por voz | `18-guia-voz.png` |
+| Cápsula de voz compacta | `19-voz-widget.png` |
+| Ayuda antes de enviar | `20-apoyo-transferencia.png` |
 
 ## Todas las capturas
 
@@ -38,6 +40,11 @@ La barra del sistema usa la hora de demostración 9:41.
 - `16-crear-apartado.png`: formulario para nombrar un apartado.
 - `17-movimientos.png`: historial con saldo inicial AMAP de Testnet.
 - `18-guia-voz.png`: interfaz de grabación y avatar escuchando.
+- `19-voz-widget.png`: nueva cápsula compacta de voz, con la pantalla disponible.
+- `20-apoyo-transferencia.png`: invitación contextual a revisar antes de enviar.
+
+La captura 18 conserva la interfaz anterior como referencia histórica; para
+documentar el widget actual, usa la 19.
 
 Las capturas moradas están identificadas como PRÁCTICA. El QR está pendiente:
 no es un comprobante de pago. La captura de voz muestra la grabación, no

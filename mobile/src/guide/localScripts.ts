@@ -1,4 +1,5 @@
 import type { GuideScreenId, NormalizedGuideReply } from './types';
+import { TRANSFER_SAFETY_REPLY } from './transactionHints';
 
 export interface LocalQuickOption {
   id: string;
@@ -74,6 +75,11 @@ export const LOCAL_QUICK_OPTIONS: Record<GuideScreenId, readonly LocalQuickOptio
       responseText:
         'Revisa el nombre y el código. Puedes volver y corregirlos.',
       targetId: 'transfer_recipient_list',
+    },
+    {
+      id: 'transfer_safety',
+      label: 'Si me presionan para enviar',
+      responseText: TRANSFER_SAFETY_REPLY,
     },
     {
       id: 'transfer_draft',

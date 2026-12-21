@@ -48,6 +48,8 @@ import { PoppyIcon } from './PoppyIcon';
 import { screenIdToCheckpoint } from './practiceTours';
 import { isForbiddenGuideTarget } from './safety';
 import { shouldOfferGuideTransition } from './guideTransitions';
+import { VoiceChatWidget } from './VoiceChatWidget';
+import { getTransactionHint } from './transactionHints';
 import type { GuideScreenId, NormalizedGuideReply, PendingFill, TargetRect } from './types';
 
 const MAX_RECORDING_MS = 15_000;
@@ -201,6 +203,12 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
   const [showTransitionPrompt, setShowTransitionPrompt] = useState(false);
   const [voiceErrorNote, setVoiceErrorNote] = useState<string | null>(null);
   const [recordCountdownSec, setRecordCountdownSec] = useState<number | null>(null);
+  const [compactVoice, setCompactVoice] = useState(false);
+  const [dismissedHintScreen, setDismissedHintScreen] = useState<GuideScreenId | null>(null);
+
+  useEffect(() => {
+    setDismissedHintScreen(null);
+  }, [state.screenId]);
 
   const recordTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -545,6 +553,9 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
         setShowTransitionPrompt(false);
         prevScreenRef.current = { ...prevScreenRef.current, hadSignal: true };
         dispatch({ type: 'CLOSE_GUIDE' });
+      } else if (!option.targetId) {
+        setCompactVoice(true);
+        dispatch({ type: 'CLOSE_GUIDE' });
       }
       speakText(option.responseText);
     },
@@ -738,6 +749,13 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
       }
 
       setVoiceErrorNote(null);
+      setCompactVoice(true);
+      setFloatingTip(null);
+      setShowTransitionPrompt(false);
+      Keyboard.dismiss();
+      // Collapse before recording: CLOSE_GUIDE intentionally stops recording state.
+      dispatch({ type: 'CLOSE_GUIDE' });
+      dispatch({ type: 'CLEAR_POINTER' });
       await AudioModule.setAudioModeAsync({
         allowsRecording: true,
         playsInSilentMode: true,
@@ -828,6 +846,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
     ? getTargetRect(state.activePointerTargetId)
     : null;
   const quickOptions = getLocalQuickOptions(state.screenId);
+  const transactionHint = getTransactionHint(state.screenId);
   const sheetTitle = SCREEN_GUIDE_TITLE[state.screenId] ?? '¿Qué necesitas?';
   const bottomOffset = Math.max(insets.bottom, 10) + keyboardHeight;
   const sheetMaxHeight = Math.max(280, Math.min(540, windowHeight - bottomOffset - 130));
@@ -840,7 +859,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
         : state.status === 'thinking'
           ? 'thinking'
           : 'idle';
-  const showAvatarCall = !practiceTour && avatarMode !== 'idle';
+  const showAvatarCall = !practiceTour && !compactVoice && avatarMode !== 'idle';
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
@@ -859,7 +878,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
       ) : null}
 
       {/* Touch guard: while a signal is active, only the pointed target is clickable */}
-      {activeRect && state.activePointerTargetId && !state.isOpen ? (
+      {activeRect && state.activePointerTargetId && !state.isOpen && !compactVoice ? (
         <FocusBlockers rect={activeRect} />
       ) : null}
 
@@ -1124,7 +1143,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
       ) : null}
 
       {/* Post-navigation choice: continue with Amapola or stop cleanly here */}
-      {!state.isOpen && !practiceTour && showTransitionPrompt ? (
+      {!state.isOpen && !practiceTour && !compactVoice && showTransitionPrompt ? (
         <View
           style={[
             styles.transitionCard,
@@ -1178,8 +1197,45 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
         </View>
       ) : null}
 
+      {/* Invitation only: no automatic speech, payment authority or blocked touches. */}
+      {transactionHint && dismissedHintScreen !== state.screenId &&
+        !state.isOpen && !practiceTour && !compactVoice && !floatingTip && !showTransitionPrompt ? (
+        <View style={[
+          styles.transactionHint,
+          { bottom: bottomOffset + 104, backgroundColor: palette.soft, borderColor: palette.line },
+        ]}>
+          <Pressable
+            style={styles.transactionHintMain}
+            accessibilityRole="button"
+            accessibilityLabel={`${transactionHint.title}. ${transactionHint.text} Preguntar a Amapola`}
+            onPress={() => {
+              dispatch({ type: 'CLEAR_CONVERSATION' });
+              dispatch({ type: 'OPEN_GUIDE' });
+            }}
+          >
+            <PoppyIcon env={env} size={40} />
+            <View style={styles.transactionHintCopy}>
+              <Text style={[styles.transactionHintTitle, { color: palette.ink }]}>
+                {transactionHint.title}
+              </Text>
+              <Text style={[styles.transactionHintText, { color: palette.ink }]}>
+                {transactionHint.text}
+              </Text>
+            </View>
+          </Pressable>
+          <Pressable
+            style={styles.voiceToggle}
+            accessibilityRole="button"
+            accessibilityLabel="Ocultar consejo de Amapola"
+            onPress={() => setDismissedHintScreen(state.screenId)}
+          >
+            <LucideIcon name="X" size={22} color={palette.ink} />
+          </Pressable>
+        </View>
+      ) : null}
+
       {/* Floating guide speech bubble matching ui.cjs `guide()` */}
-      {!state.isOpen && !practiceTour && floatingTip ? (
+      {!state.isOpen && !practiceTour && !compactVoice && floatingTip ? (
         <View
           style={[
             styles.floatingBubble,
@@ -1219,6 +1275,32 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
             <LucideIcon name="X" size={22} color={palette.ink} />
           </Pressable>
         </View>
+      ) : null}
+
+      {/* Voice is a small dock, not a sheet: the task remains visible and usable. */}
+      {compactVoice && !state.isOpen && !practiceTour ? (
+        <VoiceChatWidget
+          env={env}
+          status={state.status}
+          countdown={recordCountdownSec}
+          response={state.responseText}
+          error={voiceErrorNote}
+          reduceMotion={reduceMotion}
+          bottom={bottomOffset + 8}
+          onToggleRecording={() => void handleToggleRecording()}
+          onOpenConversation={() => {
+            setCompactVoice(false);
+            dispatch({ type: 'OPEN_GUIDE' });
+          }}
+          onClose={() => {
+            stopSpeech();
+            void cancelRecording();
+            clearTransientGuideUi();
+            setCompactVoice(false);
+            dispatch({ type: 'CLEAR_POINTER' });
+            dispatch({ type: 'CLEAR_CONVERSATION' });
+          }}
+        />
       ) : null}
 
       {/* Expandable guide modal sheet matching views.cjs `¿Qué necesitas?` */}
@@ -1545,7 +1627,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
       )}
 
       {/* Centered bottom circular poppy badge matching ui.cjs (68x68 circle + "Guía") */}
-      {!practiceTour ? (
+      {!practiceTour && (!compactVoice || state.isOpen) ? (
         <View
           style={[styles.flowerAnchor, { bottom: bottomOffset }]}
           pointerEvents="box-none"
@@ -1586,6 +1668,16 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
 };
 
 const styles = StyleSheet.create({
+  transactionHint: {
+    position: 'absolute', left: 16, right: 16, borderRadius: 28,
+    borderWidth: 1, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 8,
+  },
+  transactionHintMain: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52,
+  },
+  transactionHintCopy: { flex: 1, gap: 4 },
+  transactionHintTitle: { fontFamily: FONTS.sansBold, fontSize: 18, lineHeight: 24 },
+  transactionHintText: { fontFamily: FONTS.sans, fontSize: 18, lineHeight: 25 },
   flowerAnchor: {
     position: 'absolute',
     left: 0,

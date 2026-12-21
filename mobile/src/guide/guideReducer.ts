@@ -116,7 +116,7 @@ function sanitizePendingFill(
 export function guideReducer(state: GuideState, action: GuideAction): GuideState {
   switch (action.type) {
     case 'OPEN_GUIDE': {
-      if (state.isExternalProtectedView) {
+      if (state.isExternalProtectedView || state.status === 'recording') {
         return state;
       }
       return { ...state, isOpen: true };
@@ -131,6 +131,7 @@ export function guideReducer(state: GuideState, action: GuideAction): GuideState
     }
 
     case 'TOGGLE_GUIDE': {
+      if (state.status === 'recording') return state;
       if (state.isExternalProtectedView) {
         return { ...state, isOpen: false };
       }

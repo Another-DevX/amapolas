@@ -23,8 +23,8 @@ describe('pre-recorded default guide audio', () => {
     expect(manifest.model).toBe('eleven_v4');
     expect(manifest.voice).toBe(DEFAULT_ELEVENLABS_VOICE_ID);
     const entries = Object.entries(manifest.entries);
-    // 16 quick-option replies + 6 offline screens + 1 clarification + 5 practice steps.
-    expect(entries.length).toBeGreaterThanOrEqual(28);
+    // 17 quick-option replies + 6 offline screens + 1 clarification + 5 practice steps.
+    expect(entries.length).toBeGreaterThanOrEqual(29);
 
     for (const [key, entry] of entries) {
       expect(key).toBe(entry.text.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase());

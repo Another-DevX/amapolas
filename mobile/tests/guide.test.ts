@@ -219,6 +219,33 @@ describe('guideReducer', () => {
   });
 });
 
+describe('non-modal voice conversation', () => {
+  it('keeps the app visible through recording, thinking and a response', () => {
+    let state = guideReducer(initialGuideState, { type: 'OPEN_GUIDE' });
+    state = guideReducer(state, { type: 'CLOSE_GUIDE' });
+    state = guideReducer(state, { type: 'CLEAR_POINTER' });
+    state = guideReducer(state, { type: 'START_RECORDING' });
+    expect(state.isOpen).toBe(false);
+    expect(state.status).toBe('recording');
+    // Shake-to-open must not bring the old full sheet over the voice capsule.
+    state = guideReducer(state, { type: 'OPEN_GUIDE' });
+    expect(state.isOpen).toBe(false);
+    state = guideReducer(state, { type: 'TOGGLE_GUIDE' });
+    expect(state.isOpen).toBe(false);
+    state = guideReducer(state, { type: 'STOP_RECORDING' });
+    state = guideReducer(state, { type: 'START_REQUEST', requestId: 1 });
+    expect(state.isOpen).toBe(false);
+    expect(state.status).toBe('thinking');
+    state = guideReducer(state, {
+      type: 'RECEIVE_RESPONSE', requestId: 1,
+      responseText: 'Puedes seguir usando tu pantalla.', source: 'ollama',
+    });
+    state = guideReducer(state, { type: 'SET_SPEAKING', speaking: true });
+    expect(state.isOpen).toBe(false);
+    expect(state.status).toBe('speaking');
+  });
+});
+
 describe('localScripts', () => {
   const allScreens: GuideScreenId[] = ['home', 'charge', 'send', 'pockets', 'history', 'cash'];
 
