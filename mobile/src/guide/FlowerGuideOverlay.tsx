@@ -47,7 +47,7 @@ import {
 import { PoppyIcon } from './PoppyIcon';
 import { screenIdToCheckpoint } from './practiceTours';
 import { isForbiddenGuideTarget } from './safety';
-import type { NormalizedGuideReply, PendingFill } from './types';
+import type { NormalizedGuideReply, PendingFill, TargetRect } from './types';
 
 const MAX_RECORDING_MS = 15_000;
 const HANDS_FREE_RECORDING_MS = 6_500;
@@ -104,6 +104,58 @@ const WaveformBar: React.FC<{
   );
 };
 
+/**
+ * Transparent touch guard: while a guide signal is active, only the highlighted
+ * target (plus guide controls rendered above this layer) can receive touches.
+ */
+const FocusBlockers: React.FC<{ rect: TargetRect; padding?: number }> = ({
+  rect,
+  padding = 4,
+}) => {
+  const topHeight = Math.max(0, rect.y - padding);
+  const leftWidth = Math.max(0, rect.x - padding);
+  const holeTop = Math.max(0, rect.y - padding);
+  const holeHeight = rect.height + padding * 2;
+  const rightLeft = rect.x + rect.width + padding;
+  const bottomTop = rect.y + rect.height + padding;
+  const swallow = () => true;
+
+  return (
+    <View
+      style={StyleSheet.absoluteFill}
+      pointerEvents="box-none"
+      importantForAccessibility="no-hide-descendants"
+      accessibilityElementsHidden
+    >
+      <View
+        style={[styles.focusBlocker, { top: 0, left: 0, right: 0, height: topHeight }]}
+        onStartShouldSetResponder={swallow}
+      />
+      <View
+        style={[
+          styles.focusBlocker,
+          { top: holeTop, left: 0, width: leftWidth, height: holeHeight },
+        ]}
+        onStartShouldSetResponder={swallow}
+      />
+      <View
+        style={[
+          styles.focusBlocker,
+          { top: holeTop, left: rightLeft, right: 0, height: holeHeight },
+        ]}
+        onStartShouldSetResponder={swallow}
+      />
+      <View
+        style={[
+          styles.focusBlocker,
+          { top: bottomTop, left: 0, right: 0, bottom: 0 },
+        ]}
+        onStartShouldSetResponder={swallow}
+      />
+    </View>
+  );
+};
+
 export interface FlowerGuideOverlayProps {
   env?: EnvMode;
   userId?: string;
@@ -123,7 +175,6 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
     reduceMotion,
     getTargetRect,
     getFieldHandler,
-    schedulePointerClear,
     nextRequestId,
     practiceTour,
     startPracticeTour,
@@ -151,9 +202,11 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
 
   const recordTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const navPointerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoListenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSpokenTourKeyRef = useRef<string | null>(null);
+  const lastTourNavigationKeyRef = useRef<string | null>(null);
+  const lastTourDemoFillKeyRef = useRef<string | null>(null);
+  const pendingNavPointerRef = useRef<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const startRecordingRef = useRef<() => Promise<void>>(async () => {});
   const handsFreeRef = useRef(state.handsFreeMode);
@@ -191,9 +244,6 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
       }
       if (countdownIntervalRef.current) {
         clearInterval(countdownIntervalRef.current);
-      }
-      if (navPointerTimerRef.current) {
-        clearTimeout(navPointerTimerRef.current);
       }
       if (autoListenTimerRef.current) {
         clearTimeout(autoListenTimerRef.current);
@@ -245,10 +295,12 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
     dispatch({ type: 'SET_SPEAKING', speaking: false });
   }, [dispatch]);
 
-  // Execute pre-scripted Guided Practice step: navigate, highlight target, apply demo fill, and speak smoothly
+  // Speak each guided-practice step once.
   useEffect(() => {
     if (!practiceTour) {
       lastSpokenTourKeyRef.current = null;
+      lastTourNavigationKeyRef.current = null;
+      lastTourDemoFillKeyRef.current = null;
       return;
     }
     const step = practiceTour.steps[practiceTour.stepIndex];
@@ -260,30 +312,68 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
     }
     lastSpokenTourKeyRef.current = tourKey;
 
-    if (step.route && state.screenId !== step.checkpoint) {
-      router.replace(step.route as never);
-    }
-
-    if (navPointerTimerRef.current) {
-      clearTimeout(navPointerTimerRef.current);
-    }
-
-    navPointerTimerRef.current = setTimeout(() => {
-      if (step.demoFill && !isForbiddenGuideTarget(step.demoFill.field)) {
-        const handler = getFieldHandler(step.demoFill.field);
-        if (handler) {
-          handler.setValue(step.demoFill.value);
-        }
-      }
-      if (step.targetId && !isForbiddenGuideTarget(step.targetId)) {
-        dispatch({ type: 'SET_POINTER', targetId: step.targetId });
-      }
-    }, 380);
-
     if (step.spokenText) {
       speakText(step.spokenText, { autoListenAfter: false });
     }
-  }, [dispatch, getFieldHandler, practiceTour, router, speakText, state.screenId]);
+  }, [practiceTour, speakText]);
+
+  // Navigate, fill demo values and keep the signal visible once the target
+  // screen has mounted and registered its allowed targets.
+  useEffect(() => {
+    if (!practiceTour) return;
+    const step = practiceTour.steps[practiceTour.stepIndex];
+    if (!step) return;
+
+    const tourKey = `${practiceTour.stepIndex}:${step.checkpoint}:${step.targetId ?? ''}`;
+
+    if (step.route && state.screenId !== step.checkpoint) {
+      if (lastTourNavigationKeyRef.current !== tourKey) {
+        lastTourNavigationKeyRef.current = tourKey;
+        router.replace(step.route as never);
+      }
+      return;
+    }
+
+    if (
+      step.demoFill &&
+      !isForbiddenGuideTarget(step.demoFill.field) &&
+      lastTourDemoFillKeyRef.current !== tourKey
+    ) {
+      const handler = getFieldHandler(step.demoFill.field);
+      if (handler) {
+        handler.setValue(step.demoFill.value);
+        lastTourDemoFillKeyRef.current = tourKey;
+      }
+    }
+
+    if (step.targetId && !isForbiddenGuideTarget(step.targetId)) {
+      if (
+        state.allowedTargets.includes(step.targetId) &&
+        state.activePointerTargetId !== step.targetId
+      ) {
+        dispatch({ type: 'SET_POINTER', targetId: step.targetId });
+      }
+    }
+  }, [
+    dispatch,
+    getFieldHandler,
+    practiceTour,
+    router,
+    state.activePointerTargetId,
+    state.allowedTargets,
+    state.screenId,
+  ]);
+
+  // Apply a pointer requested together with a navigation once the destination
+  // screen has registered its allowed targets (avoids race with screen mount).
+  useEffect(() => {
+    const pending = pendingNavPointerRef.current;
+    if (!pending) return;
+    if (state.isOpen) return;
+    if (!state.allowedTargets.includes(pending)) return;
+    pendingNavPointerRef.current = null;
+    dispatch({ type: 'SET_POINTER', targetId: pending });
+  }, [dispatch, state.allowedTargets, state.isOpen, state.screenId]);
 
   const handleNormalizedReply = useCallback(
     (requestId: number, reply: NormalizedGuideReply) => {
@@ -325,21 +415,11 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
         } catch {
           // ignore invalid route
         }
-        if (navPointerTimerRef.current) {
-          clearTimeout(navPointerTimerRef.current);
-        }
         if (reply.pointerTargetId && !isForbiddenGuideTarget(reply.pointerTargetId)) {
-          const targetToPoint = reply.pointerTargetId;
-          navPointerTimerRef.current = setTimeout(() => {
-            dispatch({ type: 'SET_POINTER', targetId: targetToPoint });
-            if (!practiceTourRef.current) {
-              schedulePointerClear();
-            }
-          }, 400);
+          pendingNavPointerRef.current = reply.pointerTargetId;
         }
       } else if (reply.pointerTargetId && !isForbiddenGuideTarget(reply.pointerTargetId)) {
         if (!practiceTourRef.current) {
-          schedulePointerClear();
           if (!pendingFill) {
             setFloatingTip(reply.responseText);
             dispatch({ type: 'CLOSE_GUIDE' });
@@ -351,7 +431,7 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
         autoListenAfter: Boolean(practiceTourRef.current),
       });
     },
-    [dispatch, getFieldHandler, router, schedulePointerClear, speakText, state.allowedFields],
+    [dispatch, getFieldHandler, router, speakText, state.allowedFields],
   );
 
   const handleQuickOption = useCallback(
@@ -366,13 +446,12 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
         source: 'local',
       });
       if (option.targetId && !isForbiddenGuideTarget(option.targetId)) {
-        schedulePointerClear();
         setFloatingTip(option.responseText);
         dispatch({ type: 'CLOSE_GUIDE' });
       }
       speakText(option.responseText);
     },
-    [dispatch, nextRequestId, schedulePointerClear, speakText],
+    [dispatch, nextRequestId, speakText],
   );
 
   const sendConversationalPrompt = useCallback(
@@ -682,6 +761,11 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
         />
       ) : null}
 
+      {/* Touch guard: while a signal is active, only the pointed target is clickable */}
+      {activeRect && state.activePointerTargetId && !state.isOpen ? (
+        <FocusBlockers rect={activeRect} />
+      ) : null}
+
       {/* Floating Video-Call PiP Avatar ("Amapola") */}
       {showAvatarCall ? (
         <View
@@ -733,6 +817,22 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
             } else {
               nextPracticeStep();
             }
+          };
+
+          // Subtle escape hatch once the tour has advanced: both options dismiss
+          // Amapola; "Volver" also returns to the previous screen.
+          const handleLeaveTour = (mode: 'previous' | 'stay') => {
+            hapticLight();
+            stopSpeech();
+            void cancelRecording();
+            setFloatingTip(null);
+            const prevRoute =
+              practiceTour.steps[Math.max(0, practiceTour.stepIndex - 1)]?.route;
+            exitPracticeTour();
+            if (mode === 'previous' && prevRoute) {
+              router.replace(prevRoute as never);
+            }
+            // "Quedarme aquí": only dismiss Amapola and stay on the current screen.
           };
 
           return (
@@ -873,6 +973,45 @@ export const FlowerGuideOverlay: React.FC<FlowerGuideOverlayProps> = ({
                   />
                 </Pressable>
               </View>
+
+              {practiceTour.stepIndex > 0 ? (
+                <View style={styles.practiceSoftRow}>
+                  <Pressable
+                    onPress={() => handleLeaveTour('previous')}
+                    style={styles.practiceSoftBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Volver a la pantalla anterior y ocultar a Amapola"
+                    testID="practice-leave-back"
+                  >
+                    <Text
+                      style={[styles.practiceSoftText, { color: palette.textMuted }]}
+                      maxFontSizeMultiplier={2}
+                    >
+                      Volver
+                    </Text>
+                  </Pressable>
+                  <Text
+                    style={[styles.practiceSoftDot, { color: palette.textMuted }]}
+                    importantForAccessibility="no"
+                  >
+                    ·
+                  </Text>
+                  <Pressable
+                    onPress={() => handleLeaveTour('stay')}
+                    style={styles.practiceSoftBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Quedarme en esta pantalla y ocultar a Amapola"
+                    testID="practice-leave-stay"
+                  >
+                    <Text
+                      style={[styles.practiceSoftText, { color: palette.textMuted }]}
+                      maxFontSizeMultiplier={2}
+                    >
+                      Quedarme aquí
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
             </View>
           );
         })()
@@ -1612,5 +1751,30 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.serifBold,
     fontSize: 18,
     textAlign: 'center',
+  },
+  practiceSoftRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  practiceSoftBtn: {
+    minHeight: 52,
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  practiceSoftText: {
+    fontFamily: FONTS.sans,
+    fontSize: 18,
+    textDecorationLine: 'underline',
+    opacity: 0.78,
+  },
+  practiceSoftDot: {
+    fontFamily: FONTS.sans,
+    fontSize: 18,
+    opacity: 0.6,
+  },
+  focusBlocker: {
+    position: 'absolute',
   },
 });

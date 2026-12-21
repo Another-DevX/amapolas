@@ -9,6 +9,7 @@ import React, {
   useState,
 } from 'react';
 import { AccessibilityInfo } from 'react-native';
+import { Accelerometer } from 'expo-sensors';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { POINTER_DURATION_MS } from './GuideCursorOverlay';
 import { guideReducer, initialGuideState, type GuideAction } from './guideReducer';
@@ -20,6 +21,7 @@ import {
   type PracticeTourStep,
 } from './practiceTours';
 import { isForbiddenGuideTarget } from './safety';
+import { createShakeDetector } from './shakeDetector';
 import type { FieldHandler, GuideScreenId, GuideState, TargetRect } from './types';
 import type { EnvMode } from '../theme/tokens';
 
@@ -148,6 +150,51 @@ export const FlowerGuideProvider: React.FC<FlowerGuideProviderProps> = ({ childr
     };
   }, []);
 
+  const stateRef = useRef(state);
+  const practiceTourRef = useRef(practiceTour);
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+  useEffect(() => {
+    practiceTourRef.current = practiceTour;
+  }, [practiceTour]);
+
+  // Shake the phone to wake Amapola. Re-checks the current guide state so it
+  // never opens during protected external views or while a tour is active.
+  useEffect(() => {
+    let cancelled = false;
+    let subscription: { remove: () => void } | null = null;
+    const detector = createShakeDetector();
+
+    const start = async () => {
+      try {
+        const available = await Accelerometer.isAvailableAsync();
+        if (!available || cancelled) return;
+        Accelerometer.setUpdateInterval(100);
+        subscription = Accelerometer.addListener(({ x, y, z }) => {
+          if (!detector.push({ x, y, z }, Date.now())) return;
+          const current = stateRef.current;
+          if (
+            current.isExternalProtectedView ||
+            current.isOpen ||
+            practiceTourRef.current
+          ) {
+            return;
+          }
+          dispatch({ type: 'OPEN_GUIDE' });
+        });
+      } catch {
+        // Sensor unavailable on this device/emulator; ignore silently.
+      }
+    };
+
+    void start();
+    return () => {
+      cancelled = true;
+      subscription?.remove();
+    };
+  }, []);
+
   const setPreference = useCallback(
     (key: keyof GuidePreferences, enabled: boolean) => {
       setPreferences((prev) => {
@@ -238,16 +285,14 @@ export const FlowerGuideProvider: React.FC<FlowerGuideProviderProps> = ({ childr
     return fieldHandlersRef.current.get(fieldName.trim());
   }, []);
 
-  const pointAt = useCallback(
-    (targetId: string) => {
-      if (isForbiddenGuideTarget(targetId)) {
-        return;
-      }
-      dispatch({ type: 'SET_POINTER', targetId });
-      schedulePointerClear();
-    },
-    [schedulePointerClear],
-  );
+  const pointAt = useCallback((targetId: string) => {
+    if (isForbiddenGuideTarget(targetId)) {
+      return;
+    }
+    // Pointer signals persist after appearing; they only clear when the guide
+    // advances, navigates, or Amapola is dismissed.
+    dispatch({ type: 'SET_POINTER', targetId });
+  }, []);
 
   const openGuide = useCallback(() => {
     dispatch({ type: 'OPEN_GUIDE' });

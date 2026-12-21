@@ -6,6 +6,7 @@ import {
   getOfflineFallbackAnswer,
 } from '../src/guide/localScripts';
 import { isForbiddenGuideTarget } from '../src/guide/safety';
+import { createShakeDetector } from '../src/guide/shakeDetector';
 import type { GuideScreenId } from '../src/guide/types';
 
 describe('isForbiddenGuideTarget', () => {
@@ -257,5 +258,28 @@ describe('localScripts', () => {
     expect(normalized.pointerTargetId).toBe('charge_amount_input');
     expect(normalized.suggestedFill).toEqual({ field: 'amount', newValue: '15000' });
     expect(normalized.source).toBe('ollama');
+  });
+});
+
+describe('createShakeDetector', () => {
+  it('triggers once on a strong shake and respects the cooldown', () => {
+    const detector = createShakeDetector({ threshold: 1.75, cooldownMs: 1500 });
+    // At rest, gravity alone (~1 G) must not activate Amapola.
+    expect(detector.push({ x: 0, y: 0.2, z: 0.98 }, 0)).toBe(false);
+    expect(detector.push({ x: 0.1, y: 0.1, z: 1.0 }, 100)).toBe(false);
+
+    // Strong shake spike triggers.
+    expect(detector.push({ x: 1.8, y: 1.2, z: 0.8 }, 200)).toBe(true);
+    // Immediate second spike is ignored during cooldown.
+    expect(detector.push({ x: -2.1, y: 1.4, z: 0.9 }, 400)).toBe(false);
+    // After cooldown another shake triggers again.
+    expect(detector.push({ x: 2.0, y: 0.5, z: 0.4 }, 1800)).toBe(true);
+  });
+
+  it('ignores slow movement with only small changes in magnitude', () => {
+    const detector = createShakeDetector({ threshold: 1.75, cooldownMs: 1000 });
+    expect(detector.push({ x: 0.2, y: 0.3, z: 1.0 }, 0)).toBe(false);
+    expect(detector.push({ x: 0.3, y: 0.4, z: 1.05 }, 100)).toBe(false);
+    expect(detector.push({ x: 0.4, y: 0.5, z: 1.1 }, 200)).toBe(false);
   });
 });
